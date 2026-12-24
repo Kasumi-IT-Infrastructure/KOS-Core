@@ -8,12 +8,20 @@ The serial root shell has no password. Use only in an isolated lab.
 
 ## Quick start
 
+For launch and validation commands, place KOS-Test-Kit next to KOS-Core.
+Building Core alone requires no test checkout. Test reports and reviewed
+evidence live in the kit under `output/<version>-<UTC timestamp>/`.
+The original x86_64 review is in `0.1.0-20261224T091338Z/report.md`.
+The 0.1.0 tag remains on hold pending review of storage failure handling,
+provisioning, clean build evidence and licensing.
+
+
 From the repository root on x86_64 Linux, run the following commands.
 The first build selects `kos_x86_64_defconfig` when no configuration exists.
 
 ```sh
 make -j8
-scripts/run.sh rom instances/router.qcow2
+../KOS-Test-Kit/scripts/run.sh rom instances/router.qcow2
 ```
 
 Use `kos-status` in the guest. The initial development state is DEGRADED
@@ -31,7 +39,6 @@ to avoid spending a pending attempt. Run `reboot` to exit the default launcher.
 | [config/board/gns3/](config/board/gns3/) | Appliance packaging and import instructions |
 | [config/package/](config/package/) | Finit and kosd package definitions |
 | [src/kosd/](src/kosd/) | kos-init, kosd, kos-status and their service definition |
-| [scripts/](scripts/) | QEMU launcher, sysroot check and integration tests |
 | [buildroot_src/](buildroot_src/) | Vendored Buildroot LTS and its [original README](buildroot_src/Buildroot_README) |
 
 Keep new KOS code under `src/`. Add its package recipe under
@@ -57,7 +64,7 @@ make list-defconfigs
 make defconfig
 make -j8 toolchain
 output/host/bin/x86_64-buildroot-linux-gnu-gcc -print-sysroot
-scripts/check-sysroot.sh
+../KOS-Test-Kit/scripts/check-sysroot.sh
 make -j8
 (cd output/images && sha256sum -c SHA256SUMS)
 ```
@@ -70,7 +77,7 @@ to rebuild local daemon sources and regenerate the images.
 Use a fresh output directory for toolchain changes. For an independent build,
 pass the same `O="$PWD/output-alt"` to each make invocation and set
 `IMAGES=output-alt/images` for the launchers. Set `HOST_DIR=output-alt/host`
-for the deadline test and pass `output-alt` to scripts/check-sysroot.sh.
+for the deadline test and pass `output-alt` to ../KOS-Test-Kit/scripts/check-sysroot.sh.
 Downloads share `dl/`. Keep VM copies, console logs and outputs under the
 ignored `instances/`, `logs/` and `output/` or `output-*/` directories.
 Keep the compiler and sysroot together under output/host. After image finalization the staging symlink
@@ -111,10 +118,10 @@ Run this on an isolated x86_64 Linux host with KVM, uBridge, Python requests
 and GNS3 Server 3.0.6. Provide the initial admin password of a fresh test
 controller when prompted. The test creates a private home and a loopback
 controller, imports the packaged appliance through the v3 API and closes
-the project on exit. Logs and disposable clones remain under `instances/`.
+the project on exit. The kit retains node logs and discards disposable clones.
 
 ```sh
-GNS3SERVER=/absolute/path/to/gns3server python3 scripts/gns3-test.py
+GNS3SERVER=/absolute/path/to/gns3server python3 ../KOS-Test-Kit/scripts/gns3-test.py
 ```
 
 To test the desktop import path, run the command below in a Python
@@ -125,7 +132,7 @@ template produced by the desktop converter. It exercises the import logic
 without driving the graphical wizard.
 
 ```sh
-GNS3SERVER=/absolute/path/to/gns3server python3 scripts/gns3-test.py --desktop
+GNS3SERVER=/absolute/path/to/gns3server python3 ../KOS-Test-Kit/scripts/gns3-test.py --desktop
 ```
 
 The KOS 0.1.0 lab run used GNS3 Server 3.0.6 and QEMU 10.1.0 with KVM.
@@ -154,14 +161,14 @@ Choose a new path after rebuilding. Use `reboot` to exit QEMU. Set `ACCEL=kvm`
 if available. TCG is the default.
 
 ```sh
-scripts/run.sh rom instances/router.qcow2
-scripts/run.sh debug instances/debug.raw
-python3 scripts/smoke.py rom raw
-python3 scripts/smoke.py rom qcow2
-python3 scripts/smoke.py debug raw
+../KOS-Test-Kit/scripts/run.sh rom instances/router.qcow2
+../KOS-Test-Kit/scripts/run.sh debug instances/debug.raw
+python3 ../KOS-Test-Kit/scripts/smoke.py rom raw
+python3 ../KOS-Test-Kit/scripts/smoke.py rom qcow2
+python3 ../KOS-Test-Kit/scripts/smoke.py debug raw
 ```
 
-Each smoke run preserves its instance and two serial logs under instances/.
+Each smoke run retains both serial logs in the kit and discards the test disk.
 ROM mode uses Q35 U-Boot to read 0x8000 sectors from LBA 0x12000 on VirtIO
 disk 0 and boot the x86_64 bzImage. Debug mode bypasses firmware selection.
 Both use 256 MiB RAM, two vCPUs and ttyS0 at 115200. Keep the raw kernel
@@ -256,11 +263,11 @@ to build the pre-daemon fixture. The main defconfig now includes kosd. After edi
 run `make kosd-rebuild && make -j8`. Check with a new instance per run.
 
 ```sh
-TEST_KOSD=1 python3 scripts/smoke.py rom raw
-TEST_KOSD=1 python3 scripts/smoke.py rom qcow2
-TEST_KOSD=1 python3 scripts/smoke.py debug raw
-ACCEL=kvm TEST_KOSD=1 python3 scripts/smoke.py rom raw
-ACCEL=kvm TEST_KOSD=1 python3 scripts/smoke.py rom qcow2
+TEST_KOSD=1 python3 ../KOS-Test-Kit/scripts/smoke.py rom raw
+TEST_KOSD=1 python3 ../KOS-Test-Kit/scripts/smoke.py rom qcow2
+TEST_KOSD=1 python3 ../KOS-Test-Kit/scripts/smoke.py debug raw
+ACCEL=kvm TEST_KOSD=1 python3 ../KOS-Test-Kit/scripts/smoke.py rom raw
+ACCEL=kvm TEST_KOSD=1 python3 ../KOS-Test-Kit/scripts/smoke.py rom qcow2
 ```
 
 Finit runs kos-init during bootstrap. It checks the platform DTB and PCI
@@ -328,7 +335,7 @@ any svc.h change. Run `make finit-dirclean kosd-dirclean && make -j8`.
    runlevel and gates kosd explicitly on task/kos-init/success. This avoids
    relying on the aggregate bootstrap wait. Setup gets 20 s and kosd 60 s.
 
-On QEMU KVM, `ACCEL=kvm scripts/deadline-test.sh` replaced setup
+On QEMU KVM, `ACCEL=kvm ../KOS-Test-Kit/scripts/deadline-test.sh` replaced setup
 and then the daemon with sleepers in temporary disk copies. Both 2 s
 deadlines fired once and each guest rebooted. Setup timeout prevented daemon
 launch. The supervised ROM RAW smoke test also passed.
@@ -340,7 +347,7 @@ launch. The supervised ROM RAW smoke test also passed.
    WATCHDOG_USEC describe the instance. The compatibility helper reads them.
    KOS sends from the libuEv main loop at most every 5 s with a 30 s limit.
 
-Run `ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 scripts/smoke.py rom raw`.
+Run `ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 ../KOS-Test-Kit/scripts/smoke.py rom raw`.
 On the stage fixture, status still responded at 35 s. SIGSTOP then induced
 one kosd watchdog timeout, a Finit reboot request and kernel restart.
 A second boot served status. The QCOW2 SIGKILL case and both startup
@@ -364,7 +371,7 @@ It has no unauthenticated repair shell, installer or forced Safe Mode command.
 The main kernel, root and data are unnecessary. This is a bootable diagnostic
 fixture, not a complete KOS-044 repair environment.
 
-`ACCEL=kvm python3 scripts/boot-test.py` passed. Three power cuts at
+`ACCEL=kvm python3 ../KOS-Test-Kit/scripts/boot-test.py` passed. Three power cuts at
 kernel entry left 1, 2 and 3 with valid CRCs. After damaging the main kernel,
 root and data on that copy, the fourth selection reached the diagnostic
 Linux banner and left 3 intact. A bad CRC also reached recovery. Rebuild
@@ -393,10 +400,10 @@ A torn write can require diagnostics. Power-cut atomicity is unproven.
 Run the following on fresh copies. Logs stay in the printed instance paths.
 
 ```sh
-ACCEL=kvm python3 scripts/boot-test.py confirm
-ACCEL=kvm scripts/deadline-test.sh
-ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 scripts/smoke.py rom raw
-ACCEL=kvm TEST_KOSD=1 python3 scripts/smoke.py rom qcow2
+ACCEL=kvm python3 ../KOS-Test-Kit/scripts/boot-test.py confirm
+ACCEL=kvm ../KOS-Test-Kit/scripts/deadline-test.sh
+ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 ../KOS-Test-Kit/scripts/smoke.py rom raw
+ACCEL=kvm TEST_KOSD=1 python3 ../KOS-Test-Kit/scripts/smoke.py rom qcow2
 ```
 
 KVM results on the pre-branding RAW disk (SHA-256
@@ -429,7 +436,7 @@ through the guest console. It checks all four ROM banners and the final
 on-disk count.
 
 ```sh
-ACCEL=kvm python3 scripts/boot-test.py warm
+ACCEL=kvm python3 ../KOS-Test-Kit/scripts/boot-test.py warm
 ```
 
 QEMU 10.1.0, Q35, 256 MiB, two vCPUs, five isolated VirtIO NICs, 2026-12-24.
