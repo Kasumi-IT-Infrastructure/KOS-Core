@@ -9,6 +9,7 @@
 static uev_ctx_t loop;
 static uev_t listener, term, timer, startup;
 static json_t *context;
+static const char *mode;
 static int server = -1;
 static int stopping;
 static struct peer {
@@ -71,7 +72,7 @@ static json_t *dispatch(json_t *req)
 	if (json_object_get(req, "priority"))
 		return error_reply(id, -32001, "Priority is server assigned");
 	return json_pack("{s:s,s:O,s:{s:s,s:s,s:s,s:b,s:O}}", "jsonrpc", "2.0", "id", id,
-			 "result", "state", "ready", "health", "DEGRADED", "mode", "unconfigured",
+			 "result", "state", "ready", "health", "DEGRADED", "mode", mode,
 			 "bootConfirmed", access(CONFIRMED, F_OK) == 0, "boot", context);
 }
 
@@ -226,7 +227,9 @@ int main(void)
 {
 	size_t initialized = 0, started = 0;
 	context = json_load_file(CONTEXT, JSON_REJECT_DUPLICATES, NULL);
-	if (!json_is_object(context) || !json_is_object(json_object_get(context, "ports")) ||
+	mode = boot_mode(context);
+	if (!mode || !json_is_object(json_object_get(context, "ports")) ||
+	    (!strcmp(mode, SAFE_MODE) && !apply_safe_config()) || !mode_usable(mode) ||
 	    uev_init(&loop) || uev_signal_init(&loop, &term, shutdown_request, NULL, SIGTERM))
 		return 1;
 	for (; initialized < sizeof(modules)/sizeof(*modules); initialized++)

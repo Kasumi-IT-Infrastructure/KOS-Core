@@ -1,25 +1,7 @@
 #include "kos.h"
 #include <errno.h>
 #include <libfdt.h>
-#include <mntent.h>
 #include <sys/stat.h>
-
-/* Stage 1 mounts /data via fstab. Never infer provisioning from absence. */
-static int data_mounted(void)
-{
-	FILE *fp = setmntent("/proc/mounts", "r");
-	struct mntent *m;
-	int ok = 0;
-
-	if (!fp)
-		return 0;
-	while ((m = getmntent(fp)))
-		if (!strcmp(m->mnt_dir, "/data") && !strcmp(m->mnt_fsname, "/dev/vda6") &&
-		    !strcmp(m->mnt_type, "ext4") && hasmntopt(m, "rw"))
-			ok = 1;
-	endmntent(fp);
-	return ok;
-}
 
 static int discover(json_t *ports)
 {
@@ -84,8 +66,20 @@ int main(int argc, char **argv)
 	json_t *ports = json_object();
 	if (!ports || discover(ports))
 		return 1;
-	json_t *ctx = json_pack("{s:s,s:o,s:b,s:b,s:s,s:s}",
-		"platform", PLATFORM, "ports", ports, "dataMounted", data_mounted(),
+	const char *fault;
+	FILE *log = fopen("/dev/console", "w");
+	if (!log)
+		return 1;
+	if (prepare_data(log, &fault)) {
+		fprintf(log, "KOS data unavailable: %s, boot pending\n", strerror(errno));
+		fclose(log);
+		return 1;
+	}
+	fprintf(log, "KOS data %s\n", fault ? fault : "mounted");
+	fclose(log);
+	json_t *ctx = json_pack("{s:s,s:o,s:b,s:s,s:s?,s:b,s:s,s:s}",
+		"platform", PLATFORM, "ports", ports, "dataMounted", !fault,
+		"dataState", fault ? "corrupt" : "mounted", "dataFault", fault,
 		"credentialsReady", 0, "provisioning", "pending", "bootRequest", "unknown");
 	if (!ctx || json_dump_file(ctx, CONTEXT ".tmp", JSON_COMPACT) ||
 	    rename(CONTEXT ".tmp", CONTEXT))

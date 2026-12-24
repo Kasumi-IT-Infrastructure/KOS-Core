@@ -12,8 +12,8 @@ For launch and validation commands, place KOS-Test-Kit next to KOS-Core.
 Building Core alone requires no test checkout. Test reports and reviewed
 evidence live in the kit under `output/<version>-<UTC timestamp>/`.
 The original x86_64 review is in `0.1.0-20261224T091338Z/report.md`.
-The 0.1.0 tag remains on hold pending review of storage failure handling,
-provisioning, clean build evidence and licensing.
+The 0.1.0 tag remains on hold pending regression review, provisioning,
+clean build evidence and licensing.
 
 
 From the repository root on x86_64 Linux, run the following commands.
@@ -27,6 +27,37 @@ make -j8
 Use `kos-status` in the guest. The initial development state is DEGRADED
 and unconfigured. Wait for 120 seconds of stable local IPC before rebooting
 to avoid spending a pending attempt. Run `reboot` to exit the default launcher.
+
+## Data faults and Safe Mode
+
+On the fixed x86_64 board, early `kos-init` owns the data mount. It waits
+up to eight seconds for `/dev/vda6` within the 20-second setup deadline,
+checks the device number, then protects the partition with `BLKROSET`.
+The ext4 probe uses a read-only mount with journal replay disabled. After
+a successful probe, setup unmounts the probe, releases its protection and
+mounts ext4 normally with nosuid, nodev and noexec. The independent Boot
+State partition stays writable throughout.
+
+| Observation | Action on this boot |
+|---|---|
+| Device appears and mounts read-write | Report `dataState=mounted`, a null `dataFault` and the development mode `unconfigured`. |
+| ext4 reports a checksum or metadata error, or EINVAL with invalid ext4 magic on this preformatted partition | Leave the partition offline and read-only. Report `dataState=corrupt` and `ext4-bad-checksum`, `ext4-corrupt-metadata` or `ext4-invalid-magic`. Start `safe-config` immediately. |
+| Discovery times out, a read fails, or the mount error is ambiguous | Fail setup and leave the attempt pending. Finit reboots without starting kosd. |
+
+The probe checks whether ext4 can mount the volume. There is no
+automatic formatting, repair or reset. In 0.1.0 Safe Mode uses only the
+isolated serial console. Before readiness kosd disables IPv4 and IPv6
+forwarding and brings down external links. The damaged volume is never
+used for provisioning or startup. Network repair services and per-device
+credentials remain outside this development profile.
+
+The confirmation task checks the same daemon, boot context, mode and
+live storage state every second for 120 seconds and immediately before
+clearing the counter. Safe Mode also requires forwarding off and all
+non-loopback links down. The local serial path requires no connected
+terminal. Loss of readiness, responsive IPC or isolation vetoes this
+attempt. Confirmation leaves the fault visible in `kos-status` and does
+not change the degraded health or the selected mode.
 
 ## Repository layout
 
@@ -386,10 +417,9 @@ root-owned daemon every second for 120 s. A missed probe or gap above 3 s
 permanently vetoes this invocation. On IPC loss it allows the 30 s watchdog
 to act first, then fails if supervision has not already removed the task.
 
-For this development milestone the service criterion is responsive local
-status on the expected platform. The unconfigured, DEGRADED response does
-not certify provisioning or a usable production configuration. Neither
-login nor WAN is required. Direct kernel launches skip confirmation.
+Use the [storage and mode checks](#data-faults-and-safe-mode) in addition
+to the IPC probe. Confirmation acknowledges a usable development boot.
+Provisioning remains pending. Direct kernel launches skip confirmation.
 Only a matching, checksummed pending count can be replaced. The final
 probe and time guard precede a synchronous write, fsync, buffer flush
 and full readback before publishing /run/kos/confirmed. kos-status then

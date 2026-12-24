@@ -1,5 +1,4 @@
 /dev/root / squashfs ro,noauto 0 0
 tmpfs /run tmpfs mode=0755,nosuid,nodev,size=16m 0 0
 tmpfs /tmp tmpfs mode=1777,nosuid,nodev,size=16m 0 0
-/dev/vda6 /data ext4 rw,nosuid,nodev,noexec 0 0
 tmpfs /var tmpfs mode=0755,nosuid,nodev,size=8m 0 0
