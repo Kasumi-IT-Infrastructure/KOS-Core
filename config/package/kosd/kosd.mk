@@ -5,7 +5,7 @@
 ################################################################################
 
 KOSD_VERSION = 0.1.0-dev
-KOSD_SITE = $(TOPDIR)/package/kosd/src
+KOSD_SITE = $(abspath $(BR2_EXTERNAL_KOS_PATH)/../src/kosd)
 KOSD_SITE_METHOD = local
 KOSD_DEPENDENCIES = finit libuev jansson dtc zlib
 

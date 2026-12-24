@@ -16,10 +16,6 @@ UBOOT_INSTALL_IMAGES = YES
 
 # u-boot 2020.01+ needs make 4.0+
 UBOOT_DEPENDENCIES = host-pkgconf $(BR2_MAKE_HOST_DEPENDENCY)
-ifeq ($(BR2_x86_64),y)
-# Compile the Q35 ACPI tables using the host iASL compiler.
-UBOOT_DEPENDENCIES += host-acpica
-endif
 UBOOT_MAKE = $(BR2_MAKE)
 
 ifeq ($(BR2_TARGET_UBOOT_CUSTOM_TARBALL),y)

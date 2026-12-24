@@ -1,0 +1,4 @@
+menu "KOS packages"
+source "$BR2_EXTERNAL_KOS_PATH/package/finit/Config.in"
+source "$BR2_EXTERNAL_KOS_PATH/package/kosd/Config.in"
+endmenu

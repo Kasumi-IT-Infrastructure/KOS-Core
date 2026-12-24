@@ -1,28 +1,22 @@
-/output*
-/dl
-/.auto.deps
-/.config.cmd
-/.config.old
-/..config.tmp
-/.config
-*.depend
-*.o
-/*.patch
-/*.diff
-*.orig
-*.rej
-*~
-*.pyc
-/br.log
-
-# Local KOS build trees, instance disks and test captures
+# Buildroot output trees and shared source downloads
+/output/
+/output-*/
 /out/
+/dl/
+/.cache/
 /artifacts/
+
+# Private VM state, console captures and test logs
 /instances/
 /logs/
-/.cache/
+*.log
 *.qcow2
 *.raw
 *.pcap
+
+# Local tooling
+*.o
+*.pyc
+__pycache__/
 .DS_Store
-/output-*.log
+*~
