@@ -71,3 +71,36 @@ The initial image uses upstream Finit 4.17 without local patches.
 It exercises a single main boot path. Boot counting, confirmed startup,
 independent recovery, factory provisioning, supervision deadlines, the Finit
 heartbeat extension, network policy and GNS3 validation remain separate work.
+
+## Stage 1 evidence, 2026-12-24
+
+AlmaLinux 10.2 x86_64, QEMU 10.1.0 TCG, GCC 13.4.0, glibc 2.41,
+Linux 6.12.27, U-Boot 2025.01 and Finit 4.17. No kosd dependency.
+
+The first RAW build (SHA-256 ea73ce06d9c4080e725c785d50ac82fdd22e9427308c88cb3a35cb71ea09895c)
+entered Linux but Finit could not create /var/run/finit. Adding a bounded
+tmpfs for /var allowed its tmpfiles rules to prepare volatile state.
+Check /proc/1/exe because the process name is init. Wait for runlevel 2
+before matching the shell prompt. Interactive initctl terminal queries
+interfered with piped input and were removed from the probe.
+
+All three smoke commands above passed on the corrected build. ROM read
+32768 sectors at LBA 73728. Serial input and output worked, PID 1 resolved
+to /sbin/finit and five VirtIO PCI paths were present on both boots.
+/dev/root was read-only SquashFS and /dev/vda6 was writable ext4 with ordered
+data mode. The marker survived reboot only on /data. iproute2 6.14.0,
+ethtool 6.14 and tcpdump 4.99.5 reported versions. A second ROM RAW boot
+reported 221004 KiB MemTotal, 199888 KiB MemAvailable and zero swap.
+This sample does not measure peak RAM. Kernel 5596160 bytes, SquashFS
+4583424 bytes, ROM 1048576 bytes, 10 MiB unallocated budget after ROM.
+
+Corrected build SHA-256 values (fresh ext4 and GPT identities vary by build)
+
+```
+9c8613418a6c51b46b54c2c5203d95153f122abd7c75e6e01360c253d67000ee  bzImage
+345072c40bf1470d5ba256ac52ce0f89051c0366819be86353da426cf3a9c3a1  rootfs.squashfs
+2fb941bb928f5101bd0d73af6b7a34304b954165d6b4c67ccfd378d5ff5d5682  u-boot.rom
+c052639aeb29477792716d88230495c2125e261562fa2d16918ec7b4fd27aacc  data.ext4
+937debab55e406a0a722a8a4c950ddf8488060be041de1a5956af9cd2f3f9268  kos.raw
+e81f4d1ac9afc0611b0430f16048eae78896b68749f637e52417671f723289e0  kos.qcow2
+```

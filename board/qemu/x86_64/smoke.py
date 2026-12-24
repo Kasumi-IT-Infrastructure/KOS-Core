@@ -36,23 +36,24 @@ def boot(attempt):
                         raise RuntimeError(f"serial closed before {pattern}")
                     log.write(data)
                     log.flush()
-                    output.extend(data)
+                    output.extend(data.replace(b"\r", b""))
 
         def command(line):
             proc.stdin.write((line + "\n").encode())
             proc.stdin.flush()
 
         try:
+            expect(rb"entering runlevel 2")
             expect(rb"[#] $")
             if mode == "rom" and b"U-Boot 2025.01" not in output:
                 raise RuntimeError("no ROM banner")
-            command("cat /proc/1/comm /proc/mounts /proc/swaps /proc/meminfo")
-            command("ip -V; ethtool --version; tcpdump --version; initctl status")
+            command("readlink /proc/1/exe; cat /proc/mounts /proc/swaps /proc/meminfo")
+            command("ip -V; ethtool --version; tcpdump --version")
             command("for d in /sys/class/net/*/device; do readlink -f $d; done")
             command("cat /proc/sys/kernel/random/boot_id")
             command("printf '\\nCHECK%s\\n' END")
             expect(rb"\nCHECKEND\r?\n", 15)
-            for pattern in [rb"\nfinit\r?\n", rb" / squashfs ro,", rb" /data ext4 rw,",
+            for pattern in [rb"\n/sbin/finit\r?\n", rb" / squashfs ro,", rb" /data ext4 rw,",
                             rb" /run tmpfs rw,", rb" /tmp tmpfs rw,", rb"iproute2",
                             rb"tcpdump version", rb"ethtool version"]:
                 if not re.search(pattern, output):
