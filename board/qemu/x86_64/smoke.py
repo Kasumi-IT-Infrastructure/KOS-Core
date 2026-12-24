@@ -65,6 +65,10 @@ def boot(attempt):
                     raise RuntimeError(f"missing NIC in slot {slot}")
             supervised = os.environ.get("TEST_KOSD") == "1"
             if supervised:
+                if mode == "rom":
+                    expect(f"KOS observing attempt {attempt} for 120 seconds".encode(), 15)
+                else:
+                    expect(rb"KOS debug boot: no counter update", 15)
                 command("sleep 1; initctl -b -p status kosd; test -e /run/finit/cond/service/kosd/ready && echo FINIT-READY")
                 command("cat /proc/$(pidof kosd)/status | grep VmRSS")
                 command("kos-status")
@@ -102,6 +106,8 @@ def boot(attempt):
                     command("sleep 35; kos-status && echo HEALTHY-$((10+1))")
                     expect(rb"\nHEALTHY-11\n", 50)
                     command("kill -STOP $(pidof kosd)")
+                    if mode == "rom":
+                        expect(rb"KOS confirmation withheld", 10)
                     expect(rb"kosd watchdog timeout", 45)
                 else:
                     command("kill -9 $(pidof kosd)")
@@ -112,6 +118,8 @@ def boot(attempt):
             if proc.wait(timeout=30):
                 raise RuntimeError("QEMU exit failure")
             log.write(proc.stdout.read())
+            if supervised and attempt == 1 and output.count(b"kosd issuing reboot") != 1:
+                raise RuntimeError("expected exactly one kosd reboot decision")
         finally:
             if proc.poll() is None:
                 proc.kill()

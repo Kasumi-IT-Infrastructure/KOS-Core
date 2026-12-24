@@ -13,3 +13,5 @@
 #define ENDPOINT RUNDIR "/status.sock"
 #define LIMIT 65536
 #define PLATFORM "kos,virtual-router-v1"
+#define CONFIRMED RUNDIR "/confirmed"
+int confirm_boot(void);

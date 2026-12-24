@@ -224,3 +224,40 @@ kernel entry left 1, 2 and 3 with valid CRCs. After damaging the main kernel,
 root and data on that copy, the fourth selection reached the diagnostic
 Linux banner and left 3 intact. A bad CRC also reached recovery. Rebuild
 the ROM with `make uboot-dirclean && make -j8` after changing its patch.
+
+## Stage 4 confirmation
+
+Finit starts an asynchronous second invocation, kos-init --confirm-boot,
+on service/kosd/ready. It has a separate 165 s start limit. For a ROM boot
+it checks the ready condition and a JSON-RPC status reply from the same
+root-owned daemon every second for 120 s. A missed probe or gap above 3 s
+permanently vetoes this invocation. On IPC loss it allows the 30 s watchdog
+to act first, then fails if supervision has not already removed the task.
+
+For this development milestone the service criterion is responsive local
+status on the expected platform. The unconfigured, DEGRADED response does
+not certify provisioning or a usable production configuration. Neither
+login nor WAN is required. Direct kernel launches skip confirmation.
+Only a matching, checksummed pending count can be replaced. The final
+probe and time guard precede a synchronous write, fsync, buffer flush
+and full readback before publishing /run/kos/confirmed. kos-status then
+reports bootConfirmed true. No automatic repair of bad Boot State occurs.
+An intentional reboot before the window ends still spends the attempt.
+A torn write can require diagnostics. Power-cut atomicity is unproven.
+
+Run the following on fresh copies. Logs stay in the printed instance paths.
+
+```sh
+ACCEL=kvm python3 board/qemu/x86_64/boot-test.py confirm
+ACCEL=kvm board/qemu/x86_64/deadline-test.sh
+ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 board/qemu/x86_64/smoke.py rom raw
+ACCEL=kvm TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom qcow2
+```
+
+KVM results on the pre-branding RAW disk (SHA-256
+b8aff64dc416eedf81a1dab3ab276432d5188bff5612741567285871bcb4130f)
+showed a cold cut at 1, a debug boot preserving 1, a no-input ROM boot at 2,
+a verified zero after the full window and a subsequent ROM start at 1.
+The three timeout injections preserved 1. SIGSTOP after 35 healthy seconds
+vetoed confirmation and produced a watchdog reboot. SIGKILL on QCOW2
+triggered a crash reboot. Both next boots reported pending attempt 2.

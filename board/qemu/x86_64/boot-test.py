@@ -47,6 +47,7 @@ def boot(name, until, timeout=40, mode="rom"):
                     if not buf:
                         raise RuntimeError(name, "early exit")
                     log.write(buf)
+                    log.flush()
                     data.extend(buf)
     finally:
         proc.kill()
@@ -78,5 +79,23 @@ def boundary():
     check(b"bad CRC" in log and b"KOS pending attempt" not in log, "bad CRC recovery")
 
 
+def confirmation():
+    boot("cut", b"Starting kernel")
+    check(count() == 1, "interrupted boot")
+    boot("debug", b"KOS debug boot: no counter update", mode="debug")
+    check(count() == 1, "debug preserved pending attempt")
+    start = time.monotonic()
+    log = boot("stable", b"KOS confirmed attempt 2: Boot Count 0", timeout=175)
+    check(b"KOS observing attempt 2" in log and time.monotonic() - start >= 120
+          and count() == 0, "stable confirmation persisted")
+    boot("next", b"KOS pending attempt 1")
+    check(count() == 1, "next boot restarted counting")
+
+
 if __name__ == "__main__":
-    boundary()
+    if sys.argv[1:] == ["confirm"]:
+        confirmation()
+    elif not sys.argv[1:]:
+        boundary()
+    else:
+        sys.exit("usage: boot-test.py [confirm]")

@@ -72,7 +72,7 @@ static json_t *dispatch(json_t *req)
 		return error_reply(id, -32001, "Priority is server assigned");
 	return json_pack("{s:s,s:O,s:{s:s,s:s,s:s,s:b,s:O}}", "jsonrpc", "2.0", "id", id,
 			 "result", "state", "ready", "health", "DEGRADED", "mode", "unconfigured",
-			 "bootConfirmed", 0, "boot", context);
+			 "bootConfirmed", access(CONFIRMED, F_OK) == 0, "boot", context);
 }
 
 static void drop(struct peer *p)

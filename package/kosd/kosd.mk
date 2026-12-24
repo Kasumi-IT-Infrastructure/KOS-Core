@@ -7,7 +7,7 @@
 KOSD_VERSION = 0.1.0-dev
 KOSD_SITE = $(TOPDIR)/package/kosd/src
 KOSD_SITE_METHOD = local
-KOSD_DEPENDENCIES = finit libuev jansson dtc
+KOSD_DEPENDENCIES = finit libuev jansson dtc zlib
 
 define KOSD_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) $(TARGET_CONFIGURE_OPTS) -C $(@D)

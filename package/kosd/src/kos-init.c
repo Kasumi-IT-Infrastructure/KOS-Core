@@ -76,7 +76,8 @@ static int discover(json_t *ports)
 
 int main(int argc, char **argv)
 {
-	(void)argv;
+	if (argc == 2 && !strcmp(argv[1], "--confirm-boot"))
+		return confirm_boot();
 	if (argc != 1 || (mkdir(RUNDIR, 0700) && errno != EEXIST))
 		return 1;
 	unlink(CONTEXT);
