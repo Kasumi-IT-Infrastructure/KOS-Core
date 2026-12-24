@@ -188,3 +188,16 @@ On QEMU KVM, `ACCEL=kvm board/qemu/x86_64/deadline-test.sh` replaced setup
 and then the daemon with sleepers in temporary disk copies. Both 2 s
 deadlines fired once and each guest rebooted. Setup timeout prevented daemon
 launch. The supervised ROM RAW smoke test also passed.
+
+2. 0002 adds watchdog:SECONDS for notify:systemd services. PID 1 checks
+   SCM_CREDENTIALS against the current child, rejects truncated datagrams
+   and arms a monotonic timer only on READY=1. Subsequent WATCHDOG=1
+   notifications renew it. A stopped service is disarmed. WATCHDOG_PID and
+   WATCHDOG_USEC describe the instance. The compatibility helper reads them.
+   KOS sends from the libuEv main loop at most every 5 s with a 30 s limit.
+
+Run `ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 board/qemu/x86_64/smoke.py rom raw`.
+On the stage fixture, status still responded at 35 s. SIGSTOP then induced
+one kosd watchdog timeout, a Finit reboot request and kernel restart.
+A second boot served status. The QCOW2 SIGKILL case and both startup
+timeouts passed as well. This does not cover PID 1 or kernel hangs.

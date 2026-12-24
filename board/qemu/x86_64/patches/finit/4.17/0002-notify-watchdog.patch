@@ -1,0 +1,247 @@
+Subject: [PATCH] Authenticate notifications and monitor service heartbeats
+
+Upstream: local development, not submitted
+
+--- a/src/service.c
++++ b/src/service.c
+@@ -723,7 +723,8 @@
+ 		return;
+ 	deadline_cancel(svc);
+ 	svc->expired = 1;
+-	logit(LOG_CONSOLE | LOG_ERR, "%s startup timeout", svc_ident(svc, NULL, 0));
++	logit(LOG_CONSOLE | LOG_ERR, "%s %s timeout", svc_ident(svc, NULL, 0),
++	      svc->monitoring ? "watchdog" : "startup");
+ 	/* SIGCHLD drives the usual crash policy. Never publish late success. */
+ 	kill(svc->pid, SIGKILL);
+ }
+@@ -812,6 +813,10 @@
+ 
+ 	case SVC_NOTIFY_SYSTEMD:
+ 		sd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
++		if (sd >= 0 && setsockopt(sd, SOL_SOCKET, SO_PASSCRED, &(int){ 1 }, sizeof(int))) {
++			close(sd);
++			sd = -1;
++		}
+ 		if (sd == -1) {
+ 			err(1, "%s: failed opening notify socket", svc_ident(svc, NULL, 0));
+ 			svc_missing(svc);
+@@ -861,7 +866,7 @@
+ 		dbg("Starting %s as PID %d", svc_ident(svc, NULL, 0), pid);
+ 		svc->pid = pid;
+ 		svc->start_time = jiffies();
+-		svc->expired = svc->authorized_stop = 0;
++		svc->monitoring = svc->expired = svc->authorized_stop = 0;
+ 		deadline_arm(svc, svc->start_sec);
+ 
+ 		switch (svc->notify) {
+@@ -903,6 +908,12 @@
+ 		case SVC_NOTIFY_SYSTEMD:
+ 			snprintf(str, sizeof(str), NOTIFY_PATH, getpid());
+ 			setenv("NOTIFY_SOCKET", str, 1);
++			if (svc->watchdog_sec) {
++				snprintf(str, sizeof(str), "%lld", svc->watchdog_sec * 1000000LL);
++				setenv("WATCHDOG_USEC", str, 1);
++				snprintf(str, sizeof(str), "%d", getpid());
++				setenv("WATCHDOG_PID", str, 1);
++			}
+ 			/* fallthrough */
+ 		case SVC_NOTIFY_S6:
+ 			close(sd);
+@@ -1897,7 +1908,7 @@
+ 	int respawn = 0;
+ 	int levels = 0;
+ 	int forking = 0, manual = 0, remain = 0, nowarn = 0;
+-	int start_sec = 0;
++	int start_sec = 0, watchdog_sec = 0;
+ 	int restart_max = SVC_RESPAWN_MAX;
+ 	int restart_tmo = 0;
+ 	unsigned oncrash_action = SVC_ONCRASH_IGNORE;
+@@ -1967,6 +1978,14 @@
+ 			manual = 1;
+ 		else if (MATCH_CMD(cmd, "remain:yes", arg))
+ 			remain = 1;
++		else if (MATCH_CMD(cmd, "watchdog:", arg)) {
++			char *end;
++			long sec = strtol(arg, &end, 10);
++
++			if (arg == end || *end || sec < 0 || sec > 86400)
++				goto incomplete;
++			watchdog_sec = sec;
++		}
+ 		else if (MATCH_CMD(cmd, "start_timeout:", arg)) {
+ 			char *end;
+ 			long sec = strtol(arg, &end, 10);
+@@ -2047,7 +2066,7 @@
+ 	if (ifstmt && !svc_ifthen(1, ident, ifstmt, nowarn))
+ 		return 0;
+ 
+-	if (start_sec && !(type & SVC_TYPE_RUNTASK) &&
++	if ((watchdog_sec || (start_sec && !(type & SVC_TYPE_RUNTASK))) &&
+ 	    (type != SVC_TYPE_SERVICE || !notify || strcmp(notify, "systemd")))
+ 		goto incomplete;
+ 
+@@ -2316,6 +2335,7 @@
+ 	svc->remain  = remain;
+ 	svc->respawn = respawn;
+ 	svc->forking = forking;
++	svc->watchdog_sec = watchdog_sec;
+ 	svc->start_sec = start_sec;
+ 	svc->restart_max = restart_max;
+ 	svc->restart_tmo = restart_tmo;
+@@ -3519,11 +3539,43 @@
+  * Called when a service sends readiness notification, or when
+  * the service closes its end of the IPC connection.
+  */
++static ssize_t notify_read(svc_t *svc, int fd, char *buf, size_t size)
++{
++	union {
++		struct cmsghdr align;
++		char data[CMSG_SPACE(sizeof(struct ucred))];
++	} control;
++	struct iovec iov = { .iov_base = buf, .iov_len = size };
++	struct msghdr msg = {
++		.msg_iov = &iov, .msg_iovlen = 1,
++		.msg_control = control.data, .msg_controllen = sizeof(control.data)
++	};
++	struct cmsghdr *c;
++	ssize_t n;
++
++	if (svc->notify != SVC_NOTIFY_SYSTEMD)
++		return read(fd, buf, size);
++	n = recvmsg(fd, &msg, 0);
++	if (n <= 0 || (msg.msg_flags & (MSG_CTRUNC | MSG_TRUNC)) || memchr(buf, 0, n))
++		return -1;
++	for (c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
++		if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_CREDENTIALS &&
++		    c->cmsg_len == CMSG_LEN(sizeof(struct ucred))) {
++			struct ucred cred;
++
++			memcpy(&cred, CMSG_DATA(c), sizeof(cred));
++			if (svc->pid > 1 && cred.pid == svc->pid)
++				return n;
++		}
++	}
++	return -1;
++}
++
+ static void service_notify_cb(uev_t *w, void *arg, int events)
+ {
+ 	svc_t *svc = (svc_t *)arg;
+-	int ready = 0;
+-	char buf[32];
++	int ready = 0, heartbeat = 0;
++	char buf[4096];
+ 	ssize_t len;
+ 
+ 	if (UEV_ERROR == events) {
+@@ -3532,9 +3584,15 @@
+ 		return;
+ 	}
+ 
+-	len = read(w->fd, buf, sizeof(buf) - 1);
++	len = notify_read(svc, w->fd, buf, sizeof(buf) - 1);
++	if (svc->expired || svc->authorized_stop)
++		return;
++	if (svc->due_ms && monotonic_ms() >= svc->due_ms) {
++		deadline_expire(svc);
++		return;
++	}
+ 	if (len <= 0) {
+-		warn("Failed reading notification from %s", svc_ident(svc, NULL, 0));
++		dbg("Ignoring invalid notification from %s", svc_ident(svc, NULL, 0));
+ 		return;
+ 	}
+ 	buf[len] = 0;
+@@ -3544,24 +3602,29 @@
+ 		char *token = strtok(buf, "\n");
+ 
+ 		while (token) {
+-			if (!strcmp(token, "READY=1")) {
++			if (!strcmp(token, "WATCHDOG=1"))
++				heartbeat = 1;
++			if (!strcmp(token, "READY=1"))
+ 				ready = 1;
+-				break;
+-			}
+ 			token = strtok(NULL, "\n");
+ 		}
+ 	} else if (svc->notify == SVC_NOTIFY_S6 && buf[len - 1] == '\n') {
+ 		ready = 1;
+ 	}
+ 
++	if (svc->monitoring) {
++		if (heartbeat && svc->watchdog_sec) {
++			svc->due_ms = monotonic_ms() + 1000LL * svc->watchdog_sec;
++			if (uev_timer_set(&svc->deadline, 1000 * svc->watchdog_sec, 0))
++				deadline_expire(svc);
++		}
++		return;
++	}
+ 	if (ready) {
+-		if (svc->expired || svc->authorized_stop)
++		svc->monitoring = 1;
++		deadline_arm(svc, svc->watchdog_sec);
++		if (svc->expired)
+ 			return;
+-		if (svc->due_ms && monotonic_ms() >= svc->due_ms) {
+-			deadline_expire(svc);
+-			return;
+-		}
+-		deadline_cancel(svc);
+ 		/*
+ 		 * native (pidfile) services are marked as started by
+ 		 * the pidfile plugin.
+--- a/src/svc.h
++++ b/src/svc.h
+@@ -233,6 +233,8 @@
+ 	uev_t          deadline;
+ 	long long      due_ms;
+ 	int            start_sec;
++	int            watchdog_sec;
++	int            monitoring;
+ 	int            expired;
+ 	int            authorized_stop;
+ 	void           (*timer_cb)(struct svc *svc);
+--- a/libsystemd/sd-daemon.c
++++ b/libsystemd/sd-daemon.c
+@@ -194,21 +194,32 @@
+ 	return 0;
+ }
+ 
+-/*
+- * Watchdog stub - Finit doesn't support watchdog yet
+- * Returns 0 (no watchdog enabled)
+- */
+ int sd_watchdog_enabled(int unset_environment, uint64_t *usec)
+ {
++	const char *val = getenv("WATCHDOG_USEC"), *pid = getenv("WATCHDOG_PID");
++	unsigned long long interval = 0;
++	char *end;
++	int rc = 0;
++
++	if (val) {
++		errno = 0;
++		interval = strtoull(val, &end, 10);
++		if (errno || *end || !interval || *val == '-')
++			rc = -EINVAL;
++		else if (pid) {
++			long owner = strtol(pid, &end, 10);
++
++			rc = (errno || *end || owner <= 0) ? -EINVAL : owner == getpid();
++		} else
++			rc = 1;
++	}
+ 	if (unset_environment) {
+ 		unsetenv("WATCHDOG_PID");
+ 		unsetenv("WATCHDOG_USEC");
+ 	}
+-
+ 	if (usec)
+-		*usec = 0;
+-
+-	return 0;
++		*usec = rc > 0 ? interval : 0;
++	return rc;
+ }
+ 
+ /*

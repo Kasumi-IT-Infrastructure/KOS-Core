@@ -197,6 +197,8 @@ static int watchdog_start(void)
 	long long ms = strtoll(usec, &end, 10) / 2000;
 	if (*end || ms < 1 || ms > INT_MAX)
 		return -1;
+	if (ms > 5000)
+		ms = 5000;
 	return uev_timer_init(&loop, &timer, heartbeat, NULL, ms, ms);
 }
 

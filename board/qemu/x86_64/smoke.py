@@ -97,7 +97,14 @@ def boot(attempt):
                 command('test "$(cat /data/probe)" = persisted && test ! -e /run/probe && printf "READ%s\\n" OK')
                 expect(rb"\nREADOK\r?\n", 10)
             if supervised and attempt == 1:
-                command("kill -9 $(pidof kosd)")
+                if os.environ.get("TEST_STALL") == "1":
+                    # Remain healthy longer than the watchdog before blocking.
+                    command("sleep 35; kos-status && echo HEALTHY-$((10+1))")
+                    expect(rb"\nHEALTHY-11\n", 50)
+                    command("kill -STOP $(pidof kosd)")
+                    expect(rb"kosd watchdog timeout", 45)
+                else:
+                    command("kill -9 $(pidof kosd)")
                 expect(rb"kosd issuing reboot", 20)
             else:
                 command("reboot")
