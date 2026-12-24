@@ -25,3 +25,4 @@
 *.raw
 *.pcap
 .DS_Store
+/output-*.log

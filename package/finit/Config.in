@@ -1,0 +1,9 @@
+config BR2_PACKAGE_FINIT
+	bool "finit"
+	depends on BR2_INIT_NONE && BR2_USE_MMU
+	select BR2_PACKAGE_LIBUEV
+	select BR2_PACKAGE_LIBITE
+	help
+	  Finit init and process supervisor for a custom init profile.
+
+	  https://github.com/finit-project/finit
