@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Boot a fresh, isolated disk twice and preserve both serial logs."""
 from pathlib import Path
+import json
 import os
 import re
 import select
@@ -45,6 +46,7 @@ def boot(attempt):
         try:
             expect(rb"entering runlevel 2")
             expect(rb"[#] $")
+            time.sleep(0.3)
             if mode == "rom" and b"U-Boot 2025.01" not in output:
                 raise RuntimeError("no ROM banner")
             command("readlink /proc/1/exe; cat /proc/mounts /proc/swaps /proc/meminfo")
@@ -61,13 +63,45 @@ def boot(attempt):
             for slot in range(5, 10):
                 if f"/0000:00:0{slot}.0/virtio".encode() not in output:
                     raise RuntimeError(f"missing NIC in slot {slot}")
+            supervised = os.environ.get("TEST_KOSD") == "1"
+            if supervised:
+                command("sleep 1; initctl -b -p status kosd; test -e /run/finit/cond/service/kosd/ready && echo FINIT-READY")
+                command("cat /proc/$(pidof kosd)/status | grep VmRSS")
+                command("kos-status")
+                command("kos-status '{'")
+                command("""kos-status '{"jsonrpc":"2.0","id":2,"method":"other"}'""")
+                command("""kos-status '{"jsonrpc":"2.0","id":3,"method":"status","priority":1}'""")
+                command("""q='{"jsonrpc":"2.0","id":4,"method":"status"}'""")
+                for size in (65535, 65536, 65537):
+                    command(f"""kos-status "$(printf '%{size}s' "$q")" """)
+                command("su -s /bin/sh nobody -c kos-status; echo DENIED=$?")
+                command("printf '\\nRPC%s\\n' END")
+                expect(rb"\nRPCEND\n", 20)
+                replies = [json.loads(line) for line in output.splitlines()
+                           if line.startswith(b'{"jsonrpc"')]
+                status = replies[0]["result"]
+                if (status["state"] != "ready" or status["bootConfirmed"] or
+                        not status["boot"]["dataMounted"] or
+                        set(status["boot"]["ports"]) != {"wan", "lan1", "lan2", "lan3", "lan4"} or
+                        [r["error"]["code"] for r in replies[1:4]] != [-32700, -32601, -32001] or
+                        len(replies) != 7 or
+                        any(r.get("id") != 4 or "result" not in r for r in replies[4:6]) or
+                        replies[6]["error"]["code"] != -32000 or
+                        b"\nFINIT-READY\n" not in output or
+                        b"DENIED=1" not in output):
+                    raise RuntimeError("unexpected status or authorization result")
             if attempt == 1:
                 command("echo persisted >/data/probe && touch /run/probe && sync && printf 'WRITE%s\\n' OK")
                 expect(rb"\nWRITEOK\r?\n", 20)
             else:
                 command('test "$(cat /data/probe)" = persisted && test ! -e /run/probe && printf "READ%s\\n" OK')
                 expect(rb"\nREADOK\r?\n", 10)
-            command("reboot")
+            if supervised and attempt == 1:
+                command("kill -9 $(pidof kosd)")
+                expect(rb"kosd issuing reboot", 20)
+            else:
+                command("reboot")
+            expect(rb"reboot: Restarting system", 30)
             if proc.wait(timeout=30):
                 raise RuntimeError("QEMU exit failure")
             log.write(proc.stdout.read())

@@ -7,7 +7,7 @@
 #include <uev/uev.h>
 
 static uev_ctx_t loop;
-static uev_t listener, term, timer;
+static uev_t listener, term, timer, startup;
 static json_t *context;
 static int server = -1;
 static int stopping;
@@ -33,8 +33,9 @@ static int notify(const char *msg)
 		return -1;
 	ssize_t ret = sendto(fd, msg, strlen(msg), 0, (void *)&addr,
 			     offsetof(struct sockaddr_un, sun_path) + len);
+	int err = errno;
 	close(fd);
-	return ret < 0 ? -1 : 0;
+	return ret < 0 ? -err : 0;
 }
 
 static void heartbeat(uev_t *w, void *arg, int events)
@@ -199,6 +200,26 @@ static int watchdog_start(void)
 	return uev_timer_init(&loop, &timer, heartbeat, NULL, ms, ms);
 }
 
+/* Finit 4.17 binds its per-PID socket in the parent after fork.
+ * Retry only transient delivery errors, without blocking the event loop. */
+static void announce(uev_t *w, void *arg, int events)
+{
+	static unsigned attempts;
+	(void)arg;
+	int rc = notify("READY=1");
+	if (!(events & UEV_ERROR) && !rc) {
+		uev_timer_stop(w);
+		if (watchdog_start())
+			uev_exit(&loop);
+		return;
+	}
+	if ((events & UEV_ERROR) || ++attempts >= 100 ||
+	    (rc != -ECONNREFUSED && rc != -ENOENT && rc != -EAGAIN)) {
+		fprintf(stderr, "kosd: readiness delivery failed (%d)\n", rc);
+		uev_exit(&loop);
+	}
+}
+
 int main(void)
 {
 	size_t initialized = 0, started = 0;
@@ -212,7 +233,7 @@ int main(void)
 	for (; started < initialized; started++)
 		if (modules[started].start())
 			goto out;
-	if (!watchdog_start() && !notify("READY=1"))
+	if (!uev_timer_init(&loop, &startup, announce, NULL, 1, 10))
 		uev_run(&loop, 0);
 out:
 	while (started)
