@@ -1,0 +1,7 @@
+config BR2_PACKAGE_KOSD
+	bool "kosd"
+	depends on BR2_PACKAGE_FINIT && !BR2_STATIC_LIBS
+	select BR2_PACKAGE_JANSSON
+	select BR2_PACKAGE_DTC
+	help
+	  Minimal KOS boot context, supervised daemon and local status client.
