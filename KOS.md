@@ -13,6 +13,7 @@ has SHA-256 `858c945fd98894e68c0ee92ed70fe3f083eff32776da25c42605394993ac0a07`.
 make kos_x86_64_defconfig
 make -j8 toolchain
 output/host/bin/x86_64-buildroot-linux-gnu-gcc -print-sysroot
+board/qemu/x86_64/check-sysroot.sh
 make -j8
 (cd output/images && sha256sum -c SHA256SUMS)
 ```
@@ -20,7 +21,7 @@ make -j8
 Use a fresh output directory for toolchain changes. For an independent build,
 pass the same `O="$PWD/output-alt"` to each make invocation and set
 `IMAGES=output-alt/images` for the launchers. Downloads share `dl/`.
-Keep the compiler and sysroot together under output/host. The staging symlink
+Keep the compiler and sysroot together under output/host. After image finalization the staging symlink
 points at the sysroot. Never copy that tree into the target.
 
 ## Boot and test
