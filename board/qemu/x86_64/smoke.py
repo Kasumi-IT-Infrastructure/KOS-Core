@@ -49,13 +49,18 @@ def boot(attempt):
             time.sleep(0.3)
             if mode == "rom" and b"U-Boot 2025.01" not in output:
                 raise RuntimeError("no ROM banner")
+            command("cat /etc/os-release /etc/issue")
             command("readlink /proc/1/exe; cat /proc/mounts /proc/swaps /proc/meminfo")
             command("ip -V; ethtool --version; tcpdump --version")
             command("for d in /sys/class/net/*/device; do readlink -f $d; done")
             command("cat /proc/sys/kernel/random/boot_id")
             command("printf '\\nCHECK%s\\n' END")
             expect(rb"\nCHECKEND\r?\n", 15)
-            for pattern in [rb"\n/sbin/finit\r?\n", rb" / squashfs ro,", rb" /data ext4 rw,",
+            for pattern in [rb"KOS 0\.1\.0, entering runlevel",
+                            rb"\nNAME=KOS\n", rb"\nVERSION=0\.1\.0\n",
+                            rb'\nPRETTY_NAME="Operating System for Kasumi IT Infrastructure"\n',
+                            rb"Welcome to KOS 0\.1\.0",
+                            rb"\n/sbin/finit\r?\n", rb" / squashfs ro,", rb" /data ext4 rw,",
                             rb" /run tmpfs rw,", rb" /tmp tmpfs rw,", rb"iproute2",
                             rb"tcpdump version", rb"ethtool version"]:
                 if not re.search(pattern, output):

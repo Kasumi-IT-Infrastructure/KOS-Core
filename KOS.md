@@ -261,3 +261,16 @@ a verified zero after the full window and a subsequent ROM start at 1.
 The three timeout injections preserved 1. SIGSTOP after 35 healthy seconds
 vetoed confirmation and produced a watchdog reboot. SIGKILL on QCOW2
 triggered a crash reboot. Both next boots reported pending attempt 2.
+
+## KOS 0.1.0 development identity
+
+The QEMU Finit heading is KOS 0.1.0. /etc/issue welcomes the serial user
+to KOS 0.1.0. /etc/os-release points to /usr/lib/os-release with NAME=KOS,
+ID=kos, VERSION and VERSION_ID set to 0.1.0 and PRETTY_NAME set to
+“Operating System for Kasumi IT Infrastructure”. The serial smoke test
+reads the files in the guest and checks the Finit runlevel banner.
+The identity describes the development target, not a release approval.
+
+Use a new instance path when changing disk layout or ROM generations.
+Older disks lack the counter and recovery payload. A failed import selects
+recovery without initializing state. Never reuse a pre-counter disk directly.
