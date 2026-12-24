@@ -274,3 +274,42 @@ The identity describes the development target, not a release approval.
 Use a new instance path when changing disk layout or ROM generations.
 Older disks lack the counter and recovery payload. A failed import selects
 recovery without initializing state. Never reuse a pre-counter disk directly.
+
+## End-to-end reset checks
+
+The launcher defaults to -no-reboot for scripted cold boots. Set KEEP_RUNNING=1
+to allow in-place resets. Use a disposable disk. The following test keeps
+one QEMU process running, waits for each observation window and kills kosd
+through the guest console. It checks all four ROM banners and the final
+on-disk count.
+
+```sh
+ACCEL=kvm python3 board/qemu/x86_64/boot-test.py warm
+```
+
+QEMU 10.1.0, Q35, 256 MiB, two vCPUs, five isolated VirtIO NICs, 2026-12-24.
+The branded build passed the warm test. Serial order was pending 1, crash
+reboot, pending 2, crash reboot, pending 3, crash reboot, diagnostic Linux.
+There was no fourth main boot. Cold recovery with damaged main partitions,
+bad CRC handling and all three injected task/service deadlines also passed.
+The RAW stall run withheld confirmation, expired the watchdog and rebooted
+once. The QCOW2 exit run rebooted on SIGKILL. Both next attempts were 2.
+TCG debug boot reported the development identity and skipped confirmation.
+qemu-img compare found identical disk content. Logs remain local to the
+test host. The following hashes identify the tested pristine build.
+
+```
+7dfc4ab840563b4832a36ad8def87d4e427fa1b8b9918e6354be1ceb24a8793e  bootstate.env
+3feb90a57387bb07578c5630c1082be3a6794df1d12dd55a6a3ff99b53cfaa92  recovery.img
+9c8613418a6c51b46b54c2c5203d95153f122abd7c75e6e01360c253d67000ee  bzImage
+5aaee9753e601724930482b63da0dd972040de7325cc31f467036a0c378c9792  rootfs.squashfs
+7a9aa0fe5af36ba4e239780929b408cad127860a1566ca1f2bc622265955b1d3  u-boot.rom
+241e650836e56e317a4c19d79e9269d1d159819f30df548416023c4df4e91240  data.ext4
+b75ca36ea9d27708f4a7983bf837655ae76637a8688ec6eb1859553a2882b9fd  kos.raw
+3cc32c327eede37f9c748c8e0cb17a48c2f933b387857ad558d69f1a6827e7de  kos.qcow2
+```
+
+The branded KVM no-input confirmation run also passed. After an interrupted
+first attempt the debug path preserved 1. ROM attempt 2 remained responsive
+for the full window, cleared the verified Environment to 0 and the next
+power-on recorded 1. TCG passed the same sequence before branding.

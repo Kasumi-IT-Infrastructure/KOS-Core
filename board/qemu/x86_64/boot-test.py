@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold boot tests with no interactive terminal and a disposable RAW image."""
+"""Cold and warm boot tests using a disposable RAW image."""
 from pathlib import Path
 import os
 import select
@@ -32,9 +32,11 @@ def count():
     return int(value)
 
 
-def boot(name, until, timeout=40, mode="rom"):
-    proc = subprocess.Popen([run, mode, disk], stdin=subprocess.DEVNULL,
+def boot(name, until, timeout=40, mode="rom", warm=False):
+    proc = subprocess.Popen([run, mode, disk], stdin=subprocess.PIPE if warm else subprocess.DEVNULL,
+                            env=dict(os.environ, KEEP_RUNNING="1" if warm else "0"),
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    crashes = 0
     end = time.monotonic() + timeout
     data = bytearray()
     try:
@@ -49,6 +51,11 @@ def boot(name, until, timeout=40, mode="rom"):
                     log.write(buf)
                     log.flush()
                     data.extend(buf)
+                    if warm and data.count(b"KOS observing attempt ") > crashes:
+                        time.sleep(1)
+                        proc.stdin.write(b"kill -9 $(pidof kosd)\n")
+                        proc.stdin.flush()
+                        crashes += 1
     finally:
         proc.kill()
         proc.wait()
@@ -93,9 +100,16 @@ def confirmation():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["confirm"]:
+    if sys.argv[1:] == ["warm"]:
+        log = boot("warm", b"KOS recovery Linux active", timeout=100, warm=True)
+        check(log.count(b"KOS pending attempt ") == 3 and
+              log.count(b"kosd issuing reboot") == 3 and
+              log.count(b"reboot: Restarting system") == 3 and
+              log.count(b"U-Boot 2025.01") == 4 and count() == 3,
+              "three warm resets and automatic recovery")
+    elif sys.argv[1:] == ["confirm"]:
         confirmation()
     elif not sys.argv[1:]:
         boundary()
     else:
-        sys.exit("usage: boot-test.py [confirm]")
+        sys.exit("usage: boot-test.py [confirm|warm]")
