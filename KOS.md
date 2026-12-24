@@ -169,3 +169,22 @@ Stage 2 SHA-256 values
 357787a5c1798127010df9a4b7ba6ec6de59e5c939b657e58a05edf1c8ba768c  kos.raw
 1be03b6c0e88eb3d1ebf0b53fbd920ee2807435657f72d71b5a50ff4a7e07852  kos.qcow2
 ```
+
+## Finit 4.17 local patch series
+
+Buildroot 2025.02.21 applies board/qemu/x86_64/patches/finit/4.17 in numeric
+order to the release archive pinned by package/finit/finit.hash. These local
+changes have not been submitted upstream. Rebuild Finit and its clients after
+any svc.h change. Run `make finit-dirclean kosd-dirclean && make -j8`.
+
+1. 0001 adds start_timeout in seconds (0 disables, maximum 86400) for
+   run/task exit and notify:systemd readiness. It uses a monotonic timer
+   independent of stop escalation. A task with oncrash:reboot requests a
+   reboot on unsuccessful exit. KOS starts the setup task in the operating
+   runlevel and gates kosd explicitly on task/kos-init/success. This avoids
+   relying on the aggregate bootstrap wait. Setup gets 20 s and kosd 60 s.
+
+On QEMU KVM, `ACCEL=kvm board/qemu/x86_64/deadline-test.sh` replaced setup
+and then the daemon with sleepers in temporary disk copies. Both 2 s
+deadlines fired once and each guest rebooted. Setup timeout prevented daemon
+launch. The supervised ROM RAW smoke test also passed.
