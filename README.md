@@ -28,6 +28,7 @@ to avoid spending a pending attempt. Run `reboot` to exit the default launcher.
 | [config/](config/) | KOS external tree with external.desc, Config.in and external.mk |
 | [config/configs/](config/configs/) | Supported Buildroot defconfigs |
 | [config/board/qemu/x86_64/](config/board/qemu/x86_64/) | Board description, kernel and loader settings, overlay, patches and image hooks |
+| [config/board/gns3/](config/board/gns3/) | Appliance packaging and compute launcher |
 | [config/package/](config/package/) | Finit and kosd package definitions |
 | [src/kosd/](src/kosd/) | kos-init, kosd, kos-status and their service definition |
 | [scripts/](scripts/) | QEMU launcher, sysroot check and integration tests |
@@ -45,7 +46,7 @@ Keep board-specific changes and upstream patch series in the external tree.
 Use an unprivileged x86_64 Linux account with the Buildroot host prerequisites,
 Git, Python 3, qemu-img and qemu-system-x86_64. Work in a path without spaces.
 The vendored Buildroot 2025.02.21 LTS tree omits the upstream board profiles
-and defconfigs. KOS supplies the sole supported target via BR2_EXTERNAL.
+and defconfigs. KOS supplies both profiles for one virtual board via BR2_EXTERNAL.
 The release archive from https://buildroot.org/downloads/buildroot-2025.02.21.tar.xz
 has SHA-256 `858c945fd98894e68c0ee92ed70fe3f083eff32776da25c42605394993ac0a07`.
 
@@ -74,6 +75,54 @@ Downloads share `dl/`. Keep VM copies, console logs and outputs under the
 ignored `instances/`, `logs/` and `output/` or `output-*/` directories.
 Keep the compiler and sysroot together under output/host. After image finalization the staging symlink
 points at the sysroot. Never copy that tree into the target.
+
+## GNS3 appliance
+
+```sh
+make kos_gns3_x86_defconfig
+make -j8
+```
+
+The GNS3 defconfig is a symlink to the QEMU defconfig. Both use the same
+kernel, platform DTB, root filesystem, disk layout and U-Boot build. The
+GNS3 profile appends a packaging hook after the QEMU image hook. Run
+`make kos_x86_64_defconfig` to return to the standalone profile.
+
+To distribute an existing QEMU build byte for byte, run `make gns3-package`
+in that build tree with the same `O=` setting. A new full image build can
+change partition and filesystem identifiers. Packaging checks the compiled
+port map and SHA-256 manifest, then stores the original QCOW2 and ROM under
+content-specific names in `output/images/kos-0.1.0-gns3-x86_64.zip`.
+
+Follow the [compute setup and port map](config/board/gns3/README.md)
+included in the ZIP. GNS3 3.0.6 places the adapters behind PCI bridges.
+Select the bundled launcher on the Linux compute before creating nodes.
+It preserves each adapter's MAC and network backend while assigning the
+Q35 slots required by the guest. The standard QEMU target needs no launcher
+changes. Both profiles boot the disk via the same U-Boot ROM.
+
+### Integration test
+
+Run this on an isolated x86_64 Linux host with KVM, uBridge, Python requests
+and GNS3 Server 3.0.6. Provide the initial admin password of a fresh test
+controller when prompted. The test creates a private home and a loopback
+controller, imports the packaged appliance through the v3 API and closes
+the project on exit. Logs and disposable clones remain under `instances/`.
+
+```sh
+GNS3SERVER=/absolute/path/to/gns3server python3 scripts/gns3-test.py
+```
+
+The KOS 0.1.0 lab run used GNS3 Server 3.0.6 and QEMU 10.1.0 with KVM.
+The v6 appliance passed schema validation. Its disk and ROM matched the
+standalone images byte for byte. Both linked clones reported the expected
+MAC and PCI mapping for every adapter. ICMP passed over all five independent
+links using temporary guest addresses. Both guests confirmed attempt 1
+after the 120-second window. Rebooting the first guest showed U-Boot
+2025.01 and pending attempt 1 again. The second stayed confirmed. Each
+guest retained its own data marker and the base disk remained unchanged.
+This test covers the controller API and local compute. Desktop GUI import
+and other GNS3 versions remain unverified.
 
 ## Boot and test
 
