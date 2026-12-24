@@ -1,0 +1,6 @@
+#!/bin/sh
+# Read-only diagnostic stop. Never start the main OS or an unauthenticated installer.
+echo 'KOS recovery Linux active (diagnostics only)'
+/bin/busybox mount -t proc proc /proc
+/bin/busybox cat /proc/partitions
+while :; do /bin/busybox sleep 3600; done

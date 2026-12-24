@@ -52,9 +52,9 @@ partition and ROM command synchronized.
 
 | GPT region | Start | Capacity | Initial contents |
 |---|---:|---:|---|
-| bootstate | 1 | 2 | Reserved for Environment |
+| bootstate | 1 | 2 | 4 KiB CRC-protected Environment |
 | factory | 3 | 1 | Reserved, no credentials |
-| recovery | 4 | 32 | Estimate only, no rescue image |
+| recovery | 4 | 32 | Diagnostic SquashFS and kernel copy |
 | kernel | 36 | 16 | bzImage |
 | rootfs | 52 | 56 | Read-only SquashFS |
 | data | 108 | 8 | Journaled ext4 |
@@ -65,7 +65,7 @@ ROM above 128 MiB and warns on SquashFS above 48 MiB. QCOW2 allocation
 does not change the accounting. The data volume is a measurement fixture.
 No automatic formatting occurs in the guest.
 
-## Scope
+## Stage 1 scope
 
 The initial image uses upstream Finit 4.17 without local patches.
 It exercises a single main boot path. Boot counting, confirmed startup,
@@ -201,3 +201,26 @@ On the stage fixture, status still responded at 35 s. SIGSTOP then induced
 one kosd watchdog timeout, a Finit reboot request and kernel restart.
 A second boot served status. The QCOW2 SIGKILL case and both startup
 timeouts passed as well. This does not cover PID 1 or kernel hangs.
+
+## Boot Count and diagnostic recovery
+
+U-Boot 2025.01 imports only bootcount from a 4096-byte checksummed binary
+Environment at the start of vda1 (LBA 2048). No production secret or boot
+command belongs here. The ROM explicitly advances 0, 1 or 2, exports that
+variable, writes eight sectors and compares a full readback before setting
+kos.attempt and loading Linux. This works without upgrade_available.
+The QEMU launcher uses directsync for writes. Debug boot never increments.
+A single copy may tear on power failure. A failed read, bad CRC, invalid
+counter, failed write or failed verification selects recovery without reset.
+
+The recovery region contains a separate minimal read-only SquashFS at
+4 MiB and its own kernel copy at 20 MiB. It prints a diagnostic and waits.
+It has no unauthenticated repair shell, installer or forced Safe Mode command.
+The main kernel, root and data are unnecessary. This is a bootable diagnostic
+fixture, not a complete KOS-044 repair environment.
+
+`ACCEL=kvm python3 board/qemu/x86_64/boot-test.py` passed. Three power cuts at
+kernel entry left 1, 2 and 3 with valid CRCs. After damaging the main kernel,
+root and data on that copy, the fourth selection reached the diagnostic
+Linux banner and left 3 intact. A bad CRC also reached recovery. Rebuild
+the ROM with `make uboot-dirclean && make -j8` after changing its patch.

@@ -27,6 +27,6 @@ cpu=max
 if [[ ${ACCEL:-tcg} == kvm ]]; then cpu=host; fi
 exec qemu-system-x86_64 -machine q35 -accel "${ACCEL:-tcg}" -cpu "$cpu" -smp 2 -m 256 \
 	-nodefaults -display none -monitor none -serial stdio -no-reboot \
-	-drive "if=none,id=os,format=$format,file=$disk" \
+	-drive "if=none,id=os,cache=directsync,format=$format,file=$disk" \
 	-device virtio-blk-pci,drive=os,bus=pcie.0,addr=4 \
 	-device virtio-rng-pci,bus=pcie.0,addr=3 "${nics[@]}" "${boot[@]}"

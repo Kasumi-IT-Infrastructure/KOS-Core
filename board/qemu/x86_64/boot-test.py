@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Cold boot tests with no interactive terminal and a disposable RAW image."""
+from pathlib import Path
+import os
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+
+run = Path(__file__).with_name("run.sh")
+images = Path(os.environ.get("IMAGES", "output/images"))
+Path("instances").mkdir(exist_ok=True)
+work = Path(tempfile.mkdtemp(prefix="boot-", dir="instances"))
+print(work, flush=True)
+disk = work / "disk.raw"
+shutil.copyfile(images / "kos.raw", disk)
+
+
+def count():
+    with disk.open("rb") as f:
+        f.seek(1 << 20)
+        crc, data = f.read(4), f.read(4092)
+    if crc != struct.pack("<I", zlib.crc32(data)):
+        raise ValueError("invalid environment CRC")
+    key, value = data.split(b"\0", 1)[0].split(b"=")
+    if key != b"bootcount":
+        raise ValueError(key)
+    return int(value)
+
+
+def boot(name, until, timeout=40, mode="rom"):
+    proc = subprocess.Popen([run, mode, disk], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    end = time.monotonic() + timeout
+    data = bytearray()
+    try:
+        with (work / (name + ".log")).open("wb") as log:
+            while until not in data:
+                if time.monotonic() > end:
+                    raise TimeoutError(name, until)
+                if select.select([proc.stdout], [], [], 1)[0]:
+                    buf = os.read(proc.stdout.fileno(), 8192)
+                    if not buf:
+                        raise RuntimeError(name, "early exit")
+                    log.write(buf)
+                    data.extend(buf)
+    finally:
+        proc.kill()
+        proc.wait()
+    return data
+
+
+def check(ok, label):
+    if not ok:
+        raise RuntimeError(label)
+    print("PASS", label, flush=True)
+
+
+def boundary():
+    check(count() == 0, "fresh")
+    for n in range(1, 4):
+        log = boot(f"attempt-{n}", b"Starting kernel")
+        check(f"KOS pending attempt {n}".encode() in log and count() == n, f"pending {n}")
+    with disk.open("r+b") as f:
+        for mib in (36, 52, 108):
+            f.seek(mib << 20)
+            f.write(bytes(4096))
+    log = boot("recovery", b"KOS recovery Linux active")
+    check(b"KOS pending attempt" not in log and count() == 3, "independent recovery")
+    with disk.open("r+b") as f:
+        f.seek(1 << 20)
+        f.write(bytes(4))
+    log = boot("bad-crc", b"KOS recovery Linux active")
+    check(b"bad CRC" in log and b"KOS pending attempt" not in log, "bad CRC recovery")
+
+
+if __name__ == "__main__":
+    boundary()

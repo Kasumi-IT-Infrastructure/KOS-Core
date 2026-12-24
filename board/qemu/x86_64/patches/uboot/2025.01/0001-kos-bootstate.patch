@@ -1,0 +1,30 @@
+Subject: [PATCH] qemu-x86: add isolated KOS boot counter and recovery selection
+
+Upstream: local board policy
+
+--- /dev/null
++++ b/board/emulation/qemu-x86/kos.env
+@@ -0,0 +1,23 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++#include <env/x86.env>
++
++/* Import just the counter, never commands from the writable disk. */
++readcount=virtio read 3000000 800 8 && env import -c 3000000 1000 bootcount
++savecount=env export -c -s 1000 3000000 bootcount &&
++    virtio write 3000000 800 8 &&
++    virtio read 3100000 800 8 &&
++    cmp.b 3000000 3100000 1000
++nextcount=if test "${bootcount}" = 0; then setenv bootcount 1;
++    elif test "${bootcount}" = 1; then setenv bootcount 2;
++    elif test "${bootcount}" = 2; then setenv bootcount 3;
++    else echo KOS recovery required, count=${bootcount}; false; fi
++mainboot=echo KOS pending attempt ${bootcount};
++    setenv bootargs console=ttyS0,115200 root=/dev/vda5 rootfstype=squashfs ro rootwait init=/sbin/finit kos.attempt=${bootcount};
++    virtio read 4000000 12000 8000 && zboot 4000000
++recovery=echo KOS selecting recovery;
++    setenv bootargs console=ttyS0,115200 root=/dev/vda3 rootfstype=squashfs ro rootwait init=/init;
++    virtio read 4000000 a000 8000 && zboot 4000000
++kosboot=if virtio scan && virtio device 0; then
++    if run readcount && run nextcount && run savecount; then run mainboot; fi;
++    run recovery;
++    fi
