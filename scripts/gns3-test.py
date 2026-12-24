@@ -27,21 +27,17 @@ def check(ok, message):
 def unpack(home):
     bundle = IMAGES / "kos-0.1.0-gns3-x86_64.zip"
     store = home / "GNS3/images/QEMU"
-    store.mkdir(parents=True)
-    apps = home / "GNS3/appliances"
-    apps.mkdir()
     with zipfile.ZipFile(bundle) as archive:
         manifest = next(name for name in archive.namelist() if name.endswith(".gns3a"))
         appliance = json.loads(archive.read(manifest))
-        archive.extract(manifest, apps)
         files = appliance["versions"][0]["images"]
+        check(set(archive.namelist()) == {manifest, *files.values(), "README.md", "SHA256SUMS"},
+              "unexpected files in appliance")
+        archive.extract(manifest, home / "GNS3/appliances")
         for key, source in (("bios_image", "u-boot.rom"), ("hda_disk_image", "kos.qcow2")):
             check(archive.read(files[key]) == (IMAGES / source).read_bytes(), source)
             archive.extract(files[key], store)
-        launcher = Path(archive.extract("qemu-system-x86_64", home / "bin"))
-        launcher.chmod(0o755)
-        launcher.with_name("qemu-img").symlink_to("/usr/bin/qemu-img")
-    return appliance["appliance_id"], launcher, store / files["hda_disk_image"]
+    return appliance["appliance_id"], store / files["hda_disk_image"]
 
 
 class Console:
@@ -75,7 +71,7 @@ class Console:
         result = json.loads(next(s for s in data.splitlines() if s.startswith('{"jsonrpc"')))["result"]
         check(result["state"] == "ready" and result["bootConfirmed"] is confirmed, result)
         check(result["boot"]["dataMounted"] and result["boot"]["ports"] == {
-            p.lower(): f"0000:00:{i+5:02x}.0" for i, p in enumerate(PORTS)}, result)
+            p.lower(): f"0000:02:{i:02x}.0" for i, p in enumerate(PORTS)}, result)
 
     def configure(self, host):
         self.expect(b"KOS observing attempt 1 for 120 seconds", 70)
@@ -85,8 +81,8 @@ class Console:
         base = int(self.node["properties"]["mac_address"].replace(":", ""), 16)
         for i, label in enumerate(PORTS):
             mac = (base + i).to_bytes(6, "big").hex(":")
-            match = re.search(r"\n(\w+)\n/sys/devices/pci0000:00/0000:00:0" +
-                              str(i + 5) + r"\.0/virtio\d+\n" + mac, data)
+            match = re.search(r"\n(\w+)\n/sys/devices/pci0000:00/0000:00:01\.0/"
+                              rf"0000:01:01\.0/0000:02:0{i}\.0/virtio\d+\n{mac}", data)
             check(match, (label, mac, data))
             dev = match[1]
             self.command(f"ip link set {dev} up && ip addr add 192.0.2.{4*i+host}/30 dev {dev}")
@@ -127,7 +123,7 @@ def exercise(api, project, template, home):
 
 
 def run(home, server, port, password):
-    appliance, launcher, disk = unpack(home)
+    appliance, disk = unpack(home)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                XDG_CACHE_HOME=str(home / ".cache"), XDG_DATA_HOME=str(home / ".local/share"))
     session = requests.Session()
@@ -166,7 +162,7 @@ def run(home, server, port, password):
             template = next(t for t in api("GET", "/templates") if t["name"] == "KOS")
             check(template["linked_clone"], "linked clones required")
             tid = template["template_id"]
-            api("PUT", "/templates/" + tid, {"qemu_path": str(launcher)})
+            check(not template.get("qemu_path"), "expected automatic QEMU selection")
             project = "/projects/" + api("POST", "/projects", {"name": "KOS-test"})["project_id"]
             try:
                 exercise(api, project, tid, home)

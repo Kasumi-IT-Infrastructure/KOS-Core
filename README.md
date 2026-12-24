@@ -28,7 +28,7 @@ to avoid spending a pending attempt. Run `reboot` to exit the default launcher.
 | [config/](config/) | KOS external tree with external.desc, Config.in and external.mk |
 | [config/configs/](config/configs/) | Supported Buildroot defconfigs |
 | [config/board/qemu/x86_64/](config/board/qemu/x86_64/) | Board description, kernel and loader settings, overlay, patches and image hooks |
-| [config/board/gns3/](config/board/gns3/) | Appliance packaging and compute launcher |
+| [config/board/gns3/](config/board/gns3/) | Appliance packaging and import instructions |
 | [config/package/](config/package/) | Finit and kosd package definitions |
 | [src/kosd/](src/kosd/) | kos-init, kosd, kos-status and their service definition |
 | [scripts/](scripts/) | QEMU launcher, sysroot check and integration tests |
@@ -94,12 +94,16 @@ change partition and filesystem identifiers. Packaging checks the compiled
 port map and SHA-256 manifest, then stores the original QCOW2 and ROM under
 content-specific names in `output/images/kos-0.1.0-gns3-x86_64.zip`.
 
-Follow the [compute setup and port map](config/board/gns3/README.md)
-included in the ZIP. GNS3 3.0.6 places the adapters behind PCI bridges.
-Select the bundled launcher on the Linux compute before creating nodes.
-It preserves each adapter's MAC and network backend while assigning the
-Q35 slots required by the guest. The standard QEMU target needs no launcher
-changes. Both profiles boot the disk via the same U-Boot ROM.
+Extract the ZIP and import the .gns3a with its QCOW2 disk and U-Boot
+ROM. Use the standard x86_64 QEMU binary. GNS3 Server 3.0.6 supplies
+two PCI bridges and the standalone QEMU command mirrors that topology.
+Both profiles use the same fixed DTB and boot the same disk via U-Boot.
+See the [import instructions and port map](config/board/gns3/README.md).
+
+When upgrading from the earlier flat PCI layout, rebuild the images once.
+Create fresh nodes and use new instance paths. Older disks still expect
+devices on bus 00. Keep any existing linked clones with their original
+backing files. GNS3 2.2 uses a different topology and is unsupported.
 
 ### Integration test
 
@@ -121,14 +125,16 @@ links using temporary guest addresses. Both guests confirmed attempt 1
 after the 120-second window. Rebooting the first guest showed U-Boot
 2025.01 and pending attempt 1 again. The second stayed confirmed. Each
 guest retained its own data marker and the base disk remained unchanged.
-This test covers the controller API and local compute. Desktop GUI import
-and other GNS3 versions remain unverified.
+GNS3 selected the system QEMU binary automatically. Standalone KVM
+boots passed with RAW and QCOW2, as did TCG with QCOW2. Three consecutive
+warm crash resets reached recovery on KVM. Other GNS3 versions remain
+unverified.
 
 ## Boot and test
 
 Run from the repository root. The serial port gives an unauthenticated root
 shell on this lab image. Keep the console private. The five NICs use separate
-isolated hubs without host uplinks. PCI slots 05 through 09 correspond to
+isolated hubs without host uplinks. PCI addresses 02:00.0 through 02:04.0 map to
 WAN, LAN1, LAN2, LAN3 and LAN4. The HAL description is /usr/share/kos/platform.dtb.
 The launcher copies a pristine disk on first use and reuses the copy afterwards.
 Choose a new path after rebuilding. Use `reboot` to exit QEMU. Set `ACCEL=kvm`
@@ -334,7 +340,8 @@ Environment at the start of vda1 (LBA 2048). No production secret or boot
 command belongs here. The ROM explicitly advances 0, 1 or 2, exports that
 variable, writes eight sectors and compares a full readback before setting
 kos.attempt and loading Linux. This works without upgrade_available.
-The QEMU launcher uses directsync for writes. Debug boot never increments.
+Standalone QEMU uses directsync. GNS3 manages the drive backend and the
+appliance sets the VirtIO block write cache off. Debug boot never increments.
 A single copy may tear on power failure. A failed read, bad CRC, invalid
 counter, failed write or failed verification selects recovery without reset.
 

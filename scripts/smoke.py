@@ -65,8 +65,8 @@ def boot(attempt):
                             rb"tcpdump version", rb"ethtool version"]:
                 if not re.search(pattern, output):
                     raise RuntimeError(pattern)
-            for slot in range(5, 10):
-                if f"/0000:00:0{slot}.0/virtio".encode() not in output:
+            for slot in range(5):
+                if f"/0000:02:0{slot}.0/virtio".encode() not in output:
                     raise RuntimeError(f"missing NIC in slot {slot}")
             supervised = os.environ.get("TEST_KOSD") == "1"
             if supervised:
@@ -91,7 +91,9 @@ def boot(attempt):
                 status = replies[0]["result"]
                 if (status["state"] != "ready" or status["bootConfirmed"] or
                         not status["boot"]["dataMounted"] or
-                        set(status["boot"]["ports"]) != {"wan", "lan1", "lan2", "lan3", "lan4"} or
+                        status["boot"]["ports"] != {
+                            name: f"0000:02:0{i}.0" for i, name in
+                            enumerate(("wan", "lan1", "lan2", "lan3", "lan4"))} or
                         [r["error"]["code"] for r in replies[1:4]] != [-32700, -32601, -32001] or
                         len(replies) != 7 or
                         any(r.get("id") != 4 or "result" not in r for r in replies[4:6]) or

@@ -16,11 +16,11 @@ PORTS = ["WAN", "LAN1", "LAN2", "LAN3", "LAN4"]
 def check_ports(output):
     dtb = output / "target/usr/share/kos/platform.dtb"
     tool = output / "host/bin/fdtget"
-    for slot, port in enumerate(PORTS, 5):
+    for slot, port in enumerate(PORTS):
         node = "/kos/ports/port-" + port.lower()
         props = subprocess.check_output(
             [tool, dtb, node, "label", node, "kos,pci-location"], text=True)
-        if props.splitlines() != [port.lower(), f"0000:00:{slot:02x}.0"]:
+        if props.splitlines() != [port.lower(), f"0000:02:{slot:02x}.0"]:
             sys.exit(f"Unexpected platform mapping for {port}")
 
 
@@ -33,7 +33,7 @@ def appliance(images, files):
         "description": "Operating System for Kasumi IT Infrastructure",
         "registry_version": 6, "status": "experimental",
         "maintainer": "KOS", "maintainer_email": "",
-        "usage": "Select the supplied KOS QEMU launcher on the compute. Isolated lab only. Unauthenticated serial root shell.",
+        "usage": "Use the default x86_64 QEMU on GNS3 3.0.6. Isolated lab only. Unauthenticated serial root shell.",
         "first_port_name": "WAN", "port_name_format": "LAN{0}",
         "linked_clone": True,
         "qemu": {
@@ -43,7 +43,9 @@ def appliance(images, files):
             "adapters": len(PORTS), "process_priority": "normal",
             "custom_adapters": [{"adapter_number": i, "port_name": p, "adapter_type": "virtio-net-pci"}
                                 for i, p in enumerate(PORTS)],
-            "options": "-machine q35 -nodefaults -kos-q35-v1",
+            "options": ("-machine q35 -nodefaults -cpu max "
+                        "-global virtio-net-pci.romfile= -global virtio-blk-pci.write-cache=off "
+                        "-device virtio-rng-pci,bus=pcie.0,addr=3"),
         },
         "images": images,
         "versions": [{"name": VERSION, "images": files}],
@@ -70,8 +72,7 @@ def package(directory):
                            md5sum=hashlib.md5(data, usedforsecurity=False).hexdigest()))
 
     payload[NAME + ".gns3a"] = (json.dumps(appliance(images, files), indent=2) + "\n").encode()
-    for filename in ("README.md", "qemu-system-x86_64"):
-        payload[filename] = (HERE / filename).read_bytes()
+    payload["README.md"] = (HERE / "README.md").read_bytes()
     payload["SHA256SUMS"] = "".join(
         f"{hashlib.sha256(data).hexdigest()}  {name}\n"
         for name, data in payload.items()).encode()
@@ -80,7 +81,7 @@ def package(directory):
     with zipfile.ZipFile(tmp, "w") as bundle:
         for name, data in payload.items():
             entry = zipfile.ZipInfo(name)
-            entry.external_attr = (0o100755 if name.startswith("qemu-") else 0o100644) << 16
+            entry.external_attr = 0o100644 << 16
             bundle.writestr(entry, data)
     tmp.replace(archive)
     print(archive)

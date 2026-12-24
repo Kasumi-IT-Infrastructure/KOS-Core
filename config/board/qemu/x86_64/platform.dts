@@ -9,11 +9,11 @@
 	kos {
 		ports {
 			compatible = "kos,virtio-pci-ports-v1";
-			port-wan { label = "wan"; kos,pci-location = "0000:00:05.0"; };
-			lan1: port-lan1 { label = "lan1"; kos,pci-location = "0000:00:06.0"; };
-			port-lan2 { label = "lan2"; kos,pci-location = "0000:00:07.0"; };
-			port-lan3 { label = "lan3"; kos,pci-location = "0000:00:08.0"; };
-			port-lan4 { label = "lan4"; kos,pci-location = "0000:00:09.0"; };
+			port-wan { label = "wan"; kos,pci-location = "0000:02:00.0"; };
+			lan1: port-lan1 { label = "lan1"; kos,pci-location = "0000:02:01.0"; };
+			port-lan2 { label = "lan2"; kos,pci-location = "0000:02:02.0"; };
+			port-lan3 { label = "lan3"; kos,pci-location = "0000:02:03.0"; };
+			port-lan4 { label = "lan4"; kos,pci-location = "0000:02:04.0"; };
 		};
 	};
 };
