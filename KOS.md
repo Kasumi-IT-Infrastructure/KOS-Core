@@ -104,3 +104,68 @@ c052639aeb29477792716d88230495c2125e261562fa2d16918ec7b4fd27aacc  data.ext4
 937debab55e406a0a722a8a4c950ddf8488060be041de1a5956af9cd2f3f9268  kos.raw
 e81f4d1ac9afc0611b0430f16048eae78896b68749f637e52417671f723289e0  kos.qcow2
 ```
+
+## Stage 2 supervised daemon
+
+Use revision `58ef2063` in a separate clean tree to build the pre-daemon
+fixture. The main defconfig now includes kosd. After edits in package/kosd/src
+run `make kosd-rebuild && make -j8`. Check with a new instance per run.
+
+```sh
+TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom raw
+TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom qcow2
+TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py debug raw
+ACCEL=kvm TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom raw
+ACCEL=kvm TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom qcow2
+```
+
+Finit runs kos-init during bootstrap. It checks the platform DTB and PCI
+device IDs, observes the fstab mount and publishes /run/kos/boot-context.json.
+The status module starts a root-only Unix SOCK_SEQPACKET listener at
+/run/kos/status.sock with eight client slots. Each packet carries one
+JSON-RPC 2.0 object. Run `kos-status` in the guest or pass a single JSON
+request as its argument. Only status is implemented. No client can set
+priority. The libuEv main loop sends READY=1 after IPC starts. Check
+`initctl -b -p status kosd` and /run/finit/cond/service/kosd/ready separately.
+
+One early KVM trial rebooted unexpectedly on the second start. Finit 4.17
+binds the notification socket in the parent after fork. A possible race
+motivated a bounded timer retry for transient delivery errors. The exact
+original errno was not captured. The following observations apply to
+`ba04ad08` on 2026-12-24.
+
+- All five commands passed. The KVM QCOW2 command passed three consecutive
+  times, giving seven two-boot runs in total. Serial logs and disks stay
+  in the directory printed by each invocation.
+- Finit exposed readiness. The status reply contained all five port bindings,
+  dataMounted true, unconfigured mode, DEGRADED health, pending provisioning
+  and bootConfirmed false. Unprivileged access failed. Malformed JSON,
+  unknown method and supplied priority produced -32700, -32601 and -32001.
+  The padded 65535 and 65536 byte queries succeeded. A 65537 byte query
+  returned -32000.
+- SIGKILL after readiness produced “kosd issuing reboot” followed by the
+  kernel restart message. With -no-reboot the harness then launched QEMU
+  again on the same disk. The second boot recovered the persistent marker,
+  lost the volatile one and served status before an orderly reboot.
+- TCG ROM RAW sampled kosd RSS of 1692 and 1872 KiB. Second boot MemAvailable
+  was 200516 KiB and SwapTotal was zero. SquashFS was 4640768 bytes. RAW
+  and QCOW2 compared equal with qemu-img. Disk plus external ROM was 118 MiB.
+
+This is partial KOS-003/004/005/053 evidence. The serial tests do not cover
+detached operation. The unpatched supervisor accepts readiness but does not
+enforce the proposed per-service heartbeat or startup deadlines. No boot
+confirmation runs. The first implementation lacks complete HAL validation,
+identity provisioning, authentication sessions, transaction processing,
+worker scheduling and full RPC concurrency. No independent recovery,
+GNS3 import, peak RAM measurement or release qualification is claimed.
+
+Stage 2 SHA-256 values
+
+```
+9c8613418a6c51b46b54c2c5203d95153f122abd7c75e6e01360c253d67000ee  bzImage
+3ee4b76efd6a46d879ca295c5ed3f0bc56ca8e2fdf3c4cb34ec3cfb5f24bda05  rootfs.squashfs
+2fb941bb928f5101bd0d73af6b7a34304b954165d6b4c67ccfd378d5ff5d5682  u-boot.rom
+46c864ed4722d80369993b491faf4977fad21ae7c82756c06c24d85046458459  data.ext4
+357787a5c1798127010df9a4b7ba6ec6de59e5c939b657e58a05edf1c8ba768c  kos.raw
+1be03b6c0e88eb3d1ebf0b53fbd920ee2807435657f72d71b5a50ff4a7e07852  kos.qcow2
+```
