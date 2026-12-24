@@ -1,26 +1,77 @@
-# KOS x86_64 development target
+# KOS
+
+Operating System for Kasumi IT Infrastructure · 0.1.0 development target
+
+KOS boots a fixed x86_64 QEMU router with five VirtIO NICs, a read-only
+SquashFS root, journaled data, U-Boot boot counting and Finit supervision.
+The serial root shell has no password. Use only in an isolated lab.
+
+## Quick start
+
+From the repository root on x86_64 Linux, run the following commands.
+The first build selects `kos_x86_64_defconfig` when no configuration exists.
+
+```sh
+make -j8
+scripts/run.sh rom instances/router.qcow2
+```
+
+Use `kos-status` in the guest. The initial development state is DEGRADED
+and unconfigured. Wait for 120 seconds of stable local IPC before rebooting
+to avoid spending a pending attempt. Run `reboot` to exit the default launcher.
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| [Makefile](Makefile) | Passes the output directory, shared download cache and BR2_EXTERNAL to Buildroot |
+| [config/](config/) | KOS external tree with external.desc, Config.in and external.mk |
+| [config/configs/](config/configs/) | Supported Buildroot defconfigs |
+| [config/board/qemu/x86_64/](config/board/qemu/x86_64/) | Board description, kernel and loader settings, overlay, patches and image hooks |
+| [config/package/](config/package/) | Finit and kosd package definitions |
+| [src/kosd/](src/kosd/) | kos-init, kosd, kos-status and their service definition |
+| [scripts/](scripts/) | QEMU launcher, sysroot check and integration tests |
+| [buildroot_src/](buildroot_src/) | Vendored Buildroot LTS and its [original README](buildroot_src/Buildroot_README) |
+
+Keep new KOS code under `src/`. Add its package recipe under
+`config/package/<name>/` and source the package Config.in from
+[config/Config.in](config/Config.in). [config/external.mk](config/external.mk)
+includes package makefiles automatically. Enable the package in the relevant
+defconfig. Use `$(BR2_EXTERNAL_KOS_PATH)` for paths relative to `config/`.
+Keep board-specific changes and upstream patch series in the external tree.
+
+## Host requirements
 
 Use an unprivileged x86_64 Linux account with the Buildroot host prerequisites,
 Git, Python 3, qemu-img and qemu-system-x86_64. Work in a path without spaces.
-Buildroot 2025.02.21 LTS is the source tree. Only the KOS board and defconfig
-are shipped. Shared architecture and package machinery remains upstream.
+The vendored Buildroot 2025.02.21 LTS tree omits the upstream board profiles
+and defconfigs. KOS supplies the sole supported target via BR2_EXTERNAL.
 The release archive from https://buildroot.org/downloads/buildroot-2025.02.21.tar.xz
 has SHA-256 `858c945fd98894e68c0ee92ed70fe3f083eff32776da25c42605394993ac0a07`.
 
 ## Build and inspect
 
 ```sh
-make kos_x86_64_defconfig
+make list-defconfigs
+make defconfig
 make -j8 toolchain
 output/host/bin/x86_64-buildroot-linux-gnu-gcc -print-sysroot
-board/qemu/x86_64/check-sysroot.sh
+scripts/check-sysroot.sh
 make -j8
 (cd output/images && sha256sum -c SHA256SUMS)
 ```
 
+The root Makefile forwards Buildroot targets such as `menuconfig`,
+`kosd-rebuild` and `clean`. Run `make defconfig` only when you want to reset
+the active configuration to the KOS profile. Use `make kosd-rebuild && make -j8`
+to rebuild local daemon sources and regenerate the images.
+
 Use a fresh output directory for toolchain changes. For an independent build,
 pass the same `O="$PWD/output-alt"` to each make invocation and set
-`IMAGES=output-alt/images` for the launchers. Downloads share `dl/`.
+`IMAGES=output-alt/images` for the launchers. Set `HOST_DIR=output-alt/host`
+for the deadline test and pass `output-alt` to scripts/check-sysroot.sh.
+Downloads share `dl/`. Keep VM copies, console logs and outputs under the
+ignored `instances/`, `logs/` and `output/` or `output-*/` directories.
 Keep the compiler and sysroot together under output/host. After image finalization the staging symlink
 points at the sysroot. Never copy that tree into the target.
 
@@ -35,11 +86,11 @@ Choose a new path after rebuilding. Use `reboot` to exit QEMU. Set `ACCEL=kvm`
 if available. TCG is the default.
 
 ```sh
-board/qemu/x86_64/run.sh rom instances/router.qcow2
-board/qemu/x86_64/run.sh debug instances/debug.raw
-python3 board/qemu/x86_64/smoke.py rom raw
-python3 board/qemu/x86_64/smoke.py rom qcow2
-python3 board/qemu/x86_64/smoke.py debug raw
+scripts/run.sh rom instances/router.qcow2
+scripts/run.sh debug instances/debug.raw
+python3 scripts/smoke.py rom raw
+python3 scripts/smoke.py rom qcow2
+python3 scripts/smoke.py debug raw
 ```
 
 Each smoke run preserves its instance and two serial logs under instances/.
@@ -65,14 +116,39 @@ ROM above 128 MiB and warns on SquashFS above 48 MiB. QCOW2 allocation
 does not change the accounting. The data volume is a measurement fixture.
 No automatic formatting occurs in the guest.
 
-## Stage 1 scope
+## External tree verification
+
+Revision `a5af2d85` was built with an empty output tree and a shared
+download cache on AlmaLinux 10.2. GCC 13.4.0 and glibc 2.41 passed the
+sysroot probe. All eight manifest entries verified. QEMU reported the
+same disk contents in RAW and QCOW2. The tests below passed.
+
+| Test | Observation |
+|---|---|
+| KVM ROM, RAW and QCOW2 | Two boots each with Finit, kosd status, persistence and crash handling |
+| TCG direct kernel | Serial access and status worked without spending a ROM attempt |
+| No-input confirmation | A cut left 1, debug preserved it, ROM attempt 2 cleared to 0 after 120 seconds and the next boot recorded 1 |
+| Finit deadlines | Each of the three isolated startup stalls caused a reboot |
+| Recovery | Three warm crashes reached recovery, as did cold failures and a bad counter CRC |
+
+The tested pristine RAW SHA-256 was
+`a45d7792b1ebefaf00f36409835fd662f01b64120f5da633a7244d111d8a7f1c`.
+Use the newly generated `output/images/SHA256SUMS` to check your own build.
+
+## Historical build evidence
+
+The next two stages describe earlier revisions. Current builds include the
+[Finit extensions](#finit-417-local-patch-series) and [boot confirmation](#stage-4-confirmation).
+The commands below use the current repository layout.
+
+### Stage 1 scope
 
 The initial image uses upstream Finit 4.17 without local patches.
 It exercises a single main boot path. Boot counting, confirmed startup,
 independent recovery, factory provisioning, supervision deadlines, the Finit
 heartbeat extension, network policy and GNS3 validation remain separate work.
 
-## Stage 1 evidence, 2026-12-24
+### Stage 1 evidence, 2026-12-24
 
 AlmaLinux 10.2 x86_64, QEMU 10.1.0 TCG, GCC 13.4.0, glibc 2.41,
 Linux 6.12.27, U-Boot 2025.01 and Finit 4.17. No kosd dependency.
@@ -105,18 +181,18 @@ c052639aeb29477792716d88230495c2125e261562fa2d16918ec7b4fd27aacc  data.ext4
 e81f4d1ac9afc0611b0430f16048eae78896b68749f637e52417671f723289e0  kos.qcow2
 ```
 
-## Stage 2 supervised daemon
+### Stage 2 supervised daemon
 
-Use revision `58ef2063` in a separate clean tree to build the pre-daemon
-fixture. The main defconfig now includes kosd. After edits in package/kosd/src
+Use revision `58ef2063` in a separate clean tree with its original KOS.md
+to build the pre-daemon fixture. The main defconfig now includes kosd. After edits in `src/kosd/`
 run `make kosd-rebuild && make -j8`. Check with a new instance per run.
 
 ```sh
-TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom raw
-TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom qcow2
-TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py debug raw
-ACCEL=kvm TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom raw
-ACCEL=kvm TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom qcow2
+TEST_KOSD=1 python3 scripts/smoke.py rom raw
+TEST_KOSD=1 python3 scripts/smoke.py rom qcow2
+TEST_KOSD=1 python3 scripts/smoke.py debug raw
+ACCEL=kvm TEST_KOSD=1 python3 scripts/smoke.py rom raw
+ACCEL=kvm TEST_KOSD=1 python3 scripts/smoke.py rom qcow2
 ```
 
 Finit runs kos-init during bootstrap. It checks the platform DTB and PCI
@@ -172,8 +248,8 @@ Stage 2 SHA-256 values
 
 ## Finit 4.17 local patch series
 
-Buildroot 2025.02.21 applies board/qemu/x86_64/patches/finit/4.17 in numeric
-order to the release archive pinned by package/finit/finit.hash. These local
+Buildroot 2025.02.21 applies config/board/qemu/x86_64/patches/finit/4.17 in numeric
+order to the release archive pinned by `config/package/finit/finit.hash`. These local
 changes have not been submitted upstream. Rebuild Finit and its clients after
 any svc.h change. Run `make finit-dirclean kosd-dirclean && make -j8`.
 
@@ -184,7 +260,7 @@ any svc.h change. Run `make finit-dirclean kosd-dirclean && make -j8`.
    runlevel and gates kosd explicitly on task/kos-init/success. This avoids
    relying on the aggregate bootstrap wait. Setup gets 20 s and kosd 60 s.
 
-On QEMU KVM, `ACCEL=kvm board/qemu/x86_64/deadline-test.sh` replaced setup
+On QEMU KVM, `ACCEL=kvm scripts/deadline-test.sh` replaced setup
 and then the daemon with sleepers in temporary disk copies. Both 2 s
 deadlines fired once and each guest rebooted. Setup timeout prevented daemon
 launch. The supervised ROM RAW smoke test also passed.
@@ -196,7 +272,7 @@ launch. The supervised ROM RAW smoke test also passed.
    WATCHDOG_USEC describe the instance. The compatibility helper reads them.
    KOS sends from the libuEv main loop at most every 5 s with a 30 s limit.
 
-Run `ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 board/qemu/x86_64/smoke.py rom raw`.
+Run `ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 scripts/smoke.py rom raw`.
 On the stage fixture, status still responded at 35 s. SIGSTOP then induced
 one kosd watchdog timeout, a Finit reboot request and kernel restart.
 A second boot served status. The QCOW2 SIGKILL case and both startup
@@ -219,7 +295,7 @@ It has no unauthenticated repair shell, installer or forced Safe Mode command.
 The main kernel, root and data are unnecessary. This is a bootable diagnostic
 fixture, not a complete KOS-044 repair environment.
 
-`ACCEL=kvm python3 board/qemu/x86_64/boot-test.py` passed. Three power cuts at
+`ACCEL=kvm python3 scripts/boot-test.py` passed. Three power cuts at
 kernel entry left 1, 2 and 3 with valid CRCs. After damaging the main kernel,
 root and data on that copy, the fourth selection reached the diagnostic
 Linux banner and left 3 intact. A bad CRC also reached recovery. Rebuild
@@ -248,10 +324,10 @@ A torn write can require diagnostics. Power-cut atomicity is unproven.
 Run the following on fresh copies. Logs stay in the printed instance paths.
 
 ```sh
-ACCEL=kvm python3 board/qemu/x86_64/boot-test.py confirm
-ACCEL=kvm board/qemu/x86_64/deadline-test.sh
-ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 board/qemu/x86_64/smoke.py rom raw
-ACCEL=kvm TEST_KOSD=1 python3 board/qemu/x86_64/smoke.py rom qcow2
+ACCEL=kvm python3 scripts/boot-test.py confirm
+ACCEL=kvm scripts/deadline-test.sh
+ACCEL=kvm TEST_KOSD=1 TEST_STALL=1 python3 scripts/smoke.py rom raw
+ACCEL=kvm TEST_KOSD=1 python3 scripts/smoke.py rom qcow2
 ```
 
 KVM results on the pre-branding RAW disk (SHA-256
@@ -284,7 +360,7 @@ through the guest console. It checks all four ROM banners and the final
 on-disk count.
 
 ```sh
-ACCEL=kvm python3 board/qemu/x86_64/boot-test.py warm
+ACCEL=kvm python3 scripts/boot-test.py warm
 ```
 
 QEMU 10.1.0, Q35, 256 MiB, two vCPUs, five isolated VirtIO NICs, 2026-12-24.
