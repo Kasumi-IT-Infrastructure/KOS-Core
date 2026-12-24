@@ -12,8 +12,8 @@ For launch and validation commands, place KOS-Test-Kit next to KOS-Core.
 Building Core alone requires no test checkout. Test reports and reviewed
 evidence live in the kit under `output/<version>-<UTC timestamp>/`.
 The original x86_64 review is in `0.1.0-20261224T091338Z/report.md`.
-The 0.1.0 tag remains on hold pending regression review, provisioning,
-clean build evidence and licensing.
+The 0.1.0 tag remains on hold pending regression review, clean build
+evidence and dependency review.
 
 
 From the repository root on x86_64 Linux, run the following commands.
@@ -27,6 +27,50 @@ make -j8
 Use `kos-status` in the guest. The initial development state is DEGRADED
 and unconfigured. Wait for 120 seconds of stable local IPC before rebooting
 to avoid spending a pending attempt. Run `reboot` to exit the default launcher.
+
+## Instance identity
+
+Use the pristine RAW or QCOW2 image for each new virtual router. Copying an
+initialized disk also copies its serial number and private host key. Protect
+disk copies, snapshots and backups accordingly. Old development disks with a
+blank factory partition need a fresh instance. Preserve the old disk for
+manual migration. A blank partition never authorizes provisioning.
+
+Early `kos-init` accepts a versioned unprovisioned JSON record on the 1 MiB
+factory partition (`/dev/vda2`). With writable data it samples 128 bits from
+Linux `getrandom` and stores a lowercase hex `serialNumber`. The two 4 KiB
+slots hold canonical JSON with zero padding. Setup writes, syncs and reads
+back the second slot before publishing the first. A seed with a complete
+staged record resumes the same serial. A malformed record, conflicting
+copies or an I/O failure leaves Boot Count pending and stops setup without
+reinitializing the device. These copies detect inconsistent writes, with
+no guarantee against malicious changes. The DTB Platform ID stays unchanged.
+
+OpenSSH key utilities generate and check an Ed25519 host key under
+`/data/ssh/ssh_host_ed25519_key`. The directory and key are root-owned
+with modes 0700 and 0600. A synced pending key can be reused after interruption.
+Replacing user data preserves factory identity and generates a new host key.
+If the persistent key is unsafe or cannot be loaded, setup preserves it and
+uses a temporary key under `/run/kos/ssh/`. Offline Safe Mode leaves both
+partitions untouched and defers first provisioning. No SSH server runs.
+
+Read `boot.serialNumber`, `boot.provisioning` and `boot.hostKey` in
+`kos-status`. A normal first boot reports `complete` and `persistent`.
+A temporary fallback reports `temporary`. Offline data reports `deferred`
+and a temporary host key, with a null serial on a pristine disk.
+These fields describe device identity only. `credentialsReady` stays false
+until administrator credentials exist. Startup configuration and account
+provisioning remain separate work.
+
+## kosd license inventory
+
+The [MIT license](src/kosd/LICENSE) covers the contents of `src/kosd`,
+including kos-init and kos-status. Other packages retain their own licenses.
+Run `make legal-info` after building. Check the kosd row in
+`output/legal-info/manifest.csv` and the matching LICENSE under
+`output/legal-info/licenses/kosd-0.1.0-dev/`. Keep the matching Buildroot
+sources separately. The package inventory alone does not establish release
+readiness.
 
 ## Data faults and Safe Mode
 
@@ -49,7 +93,7 @@ automatic formatting, repair or reset. In 0.1.0 Safe Mode uses only the
 isolated serial console. Before readiness kosd disables IPv4 and IPv6
 forwarding and brings down external links. The damaged volume is never
 used for provisioning or startup. Network repair services and per-device
-credentials remain outside this development profile.
+admin credentials remain outside this development profile.
 
 The confirmation task checks the same daemon, boot context, mode and
 live storage state every second for 120 seconds and immediately before
@@ -210,7 +254,7 @@ partition and ROM command synchronized.
 | GPT region | Start | Capacity | Initial contents |
 |---|---:|---:|---|
 | bootstate | 1 | 2 | 4 KiB CRC-protected Environment |
-| factory | 3 | 1 | Reserved, no credentials |
+| factory | 3 | 1 | Factory JSON and staged identity |
 | recovery | 4 | 32 | Diagnostic SquashFS and kernel copy |
 | kernel | 36 | 16 | bzImage |
 | rootfs | 52 | 56 | Read-only SquashFS |
@@ -419,7 +463,7 @@ to act first, then fails if supervision has not already removed the task.
 
 Use the [storage and mode checks](#data-faults-and-safe-mode) in addition
 to the IPC probe. Confirmation acknowledges a usable development boot.
-Provisioning remains pending. Direct kernel launches skip confirmation.
+Device identity is separate from administrator setup. Direct kernel launches skip confirmation.
 Only a matching, checksummed pending count can be replaced. The final
 probe and time guard precede a synchronous write, fsync, buffer flush
 and full readback before publishing /run/kos/confirmed. kos-status then

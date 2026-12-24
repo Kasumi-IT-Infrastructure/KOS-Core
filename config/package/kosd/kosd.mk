@@ -9,7 +9,7 @@ KOSD_SITE = $(abspath $(BR2_EXTERNAL_KOS_PATH)/../src/kosd)
 KOSD_SITE_METHOD = local
 KOSD_LICENSE = MIT
 KOSD_LICENSE_FILES = LICENSE
-KOSD_DEPENDENCIES = finit libuev jansson dtc zlib
+KOSD_DEPENDENCIES = finit libuev jansson dtc zlib openssh
 
 define KOSD_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) $(TARGET_CONFIGURE_OPTS) -C $(@D)

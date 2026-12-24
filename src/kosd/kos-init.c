@@ -67,7 +67,7 @@ int main(int argc, char **argv)
 	if (!ports || discover(ports))
 		return 1;
 	const char *fault;
-	FILE *log = fopen("/dev/console", "w");
+	FILE *log = fopen("/dev/console", "we");
 	if (!log)
 		return 1;
 	if (prepare_data(log, &fault)) {
@@ -76,11 +76,28 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	fprintf(log, "KOS data %s\n", fault ? fault : "mounted");
+	char serial[SERIAL_LEN + 1];
+	if (factory_identity(!fault, serial)) {
+		fprintf(log, "KOS factory identity unavailable or invalid, boot pending\n");
+		fclose(log);
+		return 1;
+	}
+	const char *key = prepare_host_key(!fault);
+	if (!key) {
+		fprintf(log, "KOS host key unavailable, boot pending\n");
+		fclose(log);
+		return 1;
+	}
+	const char *state = fault ? "deferred" :
+		!strcmp(key, "persistent") ? "complete" : "temporary";
+	fprintf(log, "KOS provisioning=%s hostKey=%s\n", state, key);
 	fclose(log);
-	json_t *ctx = json_pack("{s:s,s:o,s:b,s:s,s:s?,s:b,s:s,s:s}",
+	json_t *ctx = json_pack("{s:s,s:o,s:b,s:s,s:s?,s:b,s:s,s:s?,s:s,s:s}",
 		"platform", PLATFORM, "ports", ports, "dataMounted", !fault,
 		"dataState", fault ? "corrupt" : "mounted", "dataFault", fault,
-		"credentialsReady", 0, "provisioning", "pending", "bootRequest", "unknown");
+		"credentialsReady", 0, "provisioning", state,
+		"serialNumber", *serial ? serial : NULL, "hostKey", key,
+		"bootRequest", "unknown");
 	if (!ctx || json_dump_file(ctx, CONTEXT ".tmp", JSON_COMPACT) ||
 	    rename(CONTEXT ".tmp", CONTEXT))
 		return 1;

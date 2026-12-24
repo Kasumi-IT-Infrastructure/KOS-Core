@@ -27,3 +27,7 @@ int prepare_data(FILE *log, const char **fault);
 const char *boot_mode(json_t *context);
 int apply_safe_config(void);
 int mode_usable(const char *mode);
+
+#define SERIAL_LEN 32
+int factory_identity(int provision, char serial[SERIAL_LEN + 1]);
+const char *prepare_host_key(int persistent);
