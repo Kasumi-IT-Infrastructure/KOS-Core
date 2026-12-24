@@ -7,6 +7,8 @@
 KOSD_VERSION = 0.1.0-dev
 KOSD_SITE = $(abspath $(BR2_EXTERNAL_KOS_PATH)/../src/kosd)
 KOSD_SITE_METHOD = local
+KOSD_LICENSE = MIT
+KOSD_LICENSE_FILES = LICENSE
 KOSD_DEPENDENCIES = finit libuev jansson dtc zlib
 
 define KOSD_BUILD_CMDS
