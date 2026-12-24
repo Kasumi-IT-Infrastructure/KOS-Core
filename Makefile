@@ -19,3 +19,8 @@ defconfig:
 # Forward Buildroot targets such as menuconfig, kosd-rebuild, and clean.
 %:
 	+$(BR) $@
+
+# Reuse an existing pair of images without regenerating the GPT or data UUID.
+.PHONY: gns3-package
+gns3-package:
+	config/board/gns3/package.py "$(abspath $(O))/images"

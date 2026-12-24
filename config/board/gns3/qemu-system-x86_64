@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Pin GNS3 devices to the KOS Q35 slots, preserving MACs and link backends."""
+import os
+import re
+import sys
+
+QEMU = "/usr/bin/qemu-system-x86_64"
+MARKER = "-kos-q35-v1"
+
+
+def kos_args(args):
+    if args.count("-bios") != 1 or any(x in args for x in ("-kernel", "-initrd", "-append")):
+        sys.exit("KOS requires the U-Boot ROM and disk boot")
+    args.remove(MARKER)
+    if args.count("-drive") != 1:
+        sys.exit("KOS requires one VirtIO disk")
+    disk = args.index("-drive") + 1
+    # Match the suffix only. The escaped image path can contain commas.
+    drive, count = re.subn(
+        r",if=virtio,index=0,media=disk,id=drive0(,format=qcow2)?$",
+        ",if=none,id=drive0,cache=directsync,format=qcow2", args[disk])
+    if not count:
+        sys.exit("Unsupported GNS3 drive options for KOS")
+    args[disk] = drive
+    seen = set()
+    # GNS3 3 places all NICs behind a pair of bridges. Move only the
+    # five recognised NICs to the root bus, leaving link management intact.
+    options = iter(args)
+    result = []
+    for opt in options:
+        if opt != "-device":
+            result.append(opt)
+            continue
+        nic = next(options, "")
+        if nic.startswith(("i82801b11-bridge,id=dmi_pci_bridge1", "pci-bridge,id=pci-bridge1,")):
+            continue
+        match = re.fullmatch(
+            r"virtio-net-pci,mac=([0-9a-fA-F:]{17})(?:,speed=10000,duplex=full)?"
+            r"(?:,bus=pci-bridge1,addr=0x[0-9a-f]+)?,netdev=gns3-([0-4])", nic)
+        if not match:
+            sys.exit("Unexpected device in KOS template")
+        mac, adapter = match.groups()
+        if adapter in seen:
+            sys.exit("Duplicate adapter in KOS template")
+        seen.add(adapter)
+        result.extend(["-device", f"virtio-net-pci,mac={mac},netdev=gns3-{adapter},"
+                       f"bus=pcie.0,addr={5 + int(adapter)},romfile="])
+    if len(seen) != 5:
+        sys.exit("KOS requires five VirtIO adapters")
+    return result + [
+        "-cpu", "host" if "-enable-kvm" in args else "max",
+        "-device", "virtio-blk-pci,drive=drive0,bus=pcie.0,addr=4",
+        "-device", "virtio-rng-pci,bus=pcie.0,addr=3",
+    ]
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if MARKER in args:
+        args = kos_args(args)
+    os.execv(QEMU, [QEMU] + args)
