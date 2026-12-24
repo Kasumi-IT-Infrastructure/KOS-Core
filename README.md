@@ -117,9 +117,21 @@ the project on exit. Logs and disposable clones remain under `instances/`.
 GNS3SERVER=/absolute/path/to/gns3server python3 scripts/gns3-test.py
 ```
 
+To test the desktop import path, run the command below in a Python
+environment with requests, gns3-gui 3.0.6 and PyQt6. These dependencies
+belong only to the test client. The test uses the desktop registry to
+discover both files, uploads them to an empty controller, and posts the
+template produced by the desktop converter. It exercises the import logic
+without driving the graphical wizard.
+
+```sh
+GNS3SERVER=/absolute/path/to/gns3server python3 scripts/gns3-test.py --desktop
+```
+
 The KOS 0.1.0 lab run used GNS3 Server 3.0.6 and QEMU 10.1.0 with KVM.
-The v6 appliance passed schema validation. Its disk and ROM matched the
-standalone images byte for byte. Both linked clones reported the expected
+Both the server installer and the desktop 3.0.6 import code passed the
+two-node test. The v6 appliance passed schema validation. Its disk and
+ROM matched the standalone images byte for byte. Both clones reported the expected
 MAC and PCI mapping for every adapter. ICMP passed over all five independent
 links using temporary guest addresses. Both guests confirmed attempt 1
 after the 120-second window. Rebooting the first guest showed U-Boot
@@ -127,8 +139,9 @@ after the 120-second window. Rebooting the first guest showed U-Boot
 guest retained its own data marker and the base disk remained unchanged.
 GNS3 selected the system QEMU binary automatically. Standalone KVM
 boots passed with RAW and QCOW2, as did TCG with QCOW2. Three consecutive
-warm crash resets reached recovery on KVM. Other GNS3 versions remain
-unverified.
+warm crash resets reached recovery on KVM. With the old flat PCI layout,
+kos-init rejected the mismatch and Finit rebooted before confirmation.
+Other GNS3 versions remain unverified.
 
 ## Boot and test
 

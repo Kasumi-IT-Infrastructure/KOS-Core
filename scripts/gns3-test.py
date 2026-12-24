@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -24,8 +25,9 @@ def check(ok, message):
         raise RuntimeError(message)
 
 
-def unpack(home):
+def unpack(home, desktop):
     bundle = IMAGES / "kos-0.1.0-gns3-x86_64.zip"
+    client = home / "client"
     store = home / "GNS3/images/QEMU"
     with zipfile.ZipFile(bundle) as archive:
         manifest = next(name for name in archive.namelist() if name.endswith(".gns3a"))
@@ -33,11 +35,27 @@ def unpack(home):
         files = appliance["versions"][0]["images"]
         check(set(archive.namelist()) == {manifest, *files.values(), "README.md", "SHA256SUMS"},
               "unexpected files in appliance")
-        archive.extract(manifest, home / "GNS3/appliances")
+        archive.extract(manifest, client if desktop else home / "GNS3/appliances")
         for key, source in (("bios_image", "u-boot.rom"), ("hda_disk_image", "kos.qcow2")):
             check(archive.read(files[key]) == (IMAGES / source).read_bytes(), source)
-            archive.extract(files[key], store)
+            archive.extract(files[key], client if desktop else store)
     return appliance["appliance_id"], store / files["hda_disk_image"]
+
+
+def desktop_import(client, api):
+    # Use the desktop wizard's actual registry and template conversion classes.
+    from gns3.registry.appliance import Appliance
+    from gns3.registry.registry import Registry
+    from gns3.registry.appliance_to_template import ApplianceToTemplate
+    from gns3.template import Template
+
+    appliance = Appliance(Registry([str(client)]), str(next(client.glob("*.gns3a"))))
+    config = appliance.search_images_for_version("0.1.0")
+    for image in config["images"]:
+        with open(image["path"], "rb") as stream:
+            api("POST", "/images/upload/" + image["filename"], data=stream)
+    template = ApplianceToTemplate().new_template(config, "local", "0.1.0")
+    api("POST", "/templates", Template(template).__json__())
 
 
 class Console:
@@ -122,16 +140,16 @@ def exercise(api, project, template, home):
         b.status(True)
 
 
-def run(home, server, port, password):
-    appliance, disk = unpack(home)
+def run(home, server, port, password, desktop):
+    appliance, disk = unpack(home, desktop)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                XDG_CACHE_HOME=str(home / ".cache"), XDG_DATA_HOME=str(home / ".local/share"))
     session = requests.Session()
     session.trust_env = False
 
-    def api(method, path, body=None):
+    def api(method, path, body=None, data=None):
         response = session.request(method, f"http://{HOST}:{port}/v3" + path,
-                                   json=body, timeout=60)
+                                   json=body, data=data, timeout=60)
         check(response.ok, (path, response.status_code, response.text[:500]))
         if response.content:
             return response.json()
@@ -151,14 +169,17 @@ def run(home, server, port, password):
             else:
                 raise TimeoutError("gns3server startup")
             session.headers["Authorization"] = "Bearer " + auth["access_token"]
-            # Image discovery runs asynchronously after the API starts.
-            for _ in range(60):
-                if any(i["filename"] == disk.name for i in api("GET", "/images")):
-                    break
-                time.sleep(0.5)
+            if desktop:
+                desktop_import(home / "client", api)
             else:
-                raise TimeoutError("GNS3 disk discovery")
-            api("POST", f"/appliances/{appliance}/install?version=0.1.0")
+                # Image discovery runs asynchronously after the API starts.
+                for _ in range(60):
+                    if any(i["filename"] == disk.name for i in api("GET", "/images")):
+                        break
+                    time.sleep(0.5)
+                else:
+                    raise TimeoutError("GNS3 disk discovery")
+                api("POST", f"/appliances/{appliance}/install?version=0.1.0")
             template = next(t for t in api("GET", "/templates") if t["name"] == "KOS")
             check(template["linked_clone"], "linked clones required")
             tid = template["template_id"]
@@ -175,6 +196,8 @@ def run(home, server, port, password):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--desktop"]):
+        sys.exit("usage: gns3-test.py [--desktop]")
     Path("instances").mkdir(exist_ok=True)
     home = Path(tempfile.mkdtemp(dir="instances", prefix="gns3-")).resolve()
     print(home, flush=True)
@@ -182,5 +205,5 @@ if __name__ == "__main__":
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
-    run(home, os.environ.get("GNS3SERVER", "gns3server"), port, password)
+    run(home, os.environ.get("GNS3SERVER", "gns3server"), port, password, "--desktop" in sys.argv)
     print("PASS GNS3 linked clones, five links, boot confirmation and U-Boot restart")
